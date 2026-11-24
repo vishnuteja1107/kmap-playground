@@ -1,0 +1,2365 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-Map Playground 3.1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one working column on phones, widening to 60rem on desktop (>= 900px). */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #0a0e14;
+  --ink: #f2f6fa;
+  --muted: #9fb0c2;
+  --line: #263342;
+  --accent: #58a6ff;
+  --dc: #ffb74d;
+  --g0: #ff6b81; --g1: #54b6ff; --g2: #4be38a; --g3: #ffbe42;
+  --g4: #c49bff; --g5: #3de0e0; --g6: #ff7cd6; --g7: #cde346;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --ink: #111922;
+  --muted: #4a5766;
+  --line: #c4cdd8;
+  --accent: #09529c;
+  --dc: #995300;
+  --g0: #b8253c; --g1: #0e5ea6; --g2: #14753d; --g3: #9e5a00;
+  --g4: #683ab0; --g5: #007070; --g6: #a32673; --g7: #536100;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow-x: hidden; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.5;
+}
+main {
+  max-width: 34rem; margin: 0 auto; padding: 1.25rem 1rem 3rem;
+  display: flex; flex-direction: column; gap: 1rem;
+}
+@media (min-width: 900px) {
+  main {
+    max-width: 60rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  main > header,
+  main > .controls,
+  main > .circuit-panel,
+  main > .rules {
+    grid-column: 1 / -1;
+  }
+}
+h1 { font-size: 1.5rem; font-weight: 600; margin: 0; text-wrap: balance; }
+.lead { margin: 0.25rem 0 0; color: var(--muted); }
+.lead b { color: var(--ink); font-weight: 600; }
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 0.9rem; min-width: 0;
+}
+.controls { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+legend { float: left; padding: 0; margin-right: 0.5rem; font-size: 0.85rem; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span {
+  display: block; padding: 0.35rem 0.8rem; font-weight: 500; font-size: 0.95rem;
+  border-left: 1px solid var(--line); white-space: nowrap;
+}
+.seg label:first-child span { border-left: 0; }
+.seg input:checked + span { background: var(--accent); color: var(--surface); font-weight: 600; }
+.seg input:disabled + span { opacity: 0.45; cursor: not-allowed; }
+.seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -3px; }
+.btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+button.act {
+  font: inherit; font-size: 0.9rem; font-weight: 500; color: var(--ink);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 0.35rem 0.75rem; cursor: pointer;
+}
+button.act:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.checks { display: flex; flex-wrap: wrap; gap: 0.65rem 1.15rem; align-items: center; width: 100%; padding-top: 0.15rem; }
+.check { display: flex; align-items: center; gap: 0.45rem; font-size: 0.95rem; cursor: pointer; user-select: none; }
+.check input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); cursor: pointer; }
+
+/* the map */
+.mapwrap { display: flex; justify-content: center; padding: 1rem 0.9rem; }
+.kmap {
+  width: 100%; display: grid;
+  grid-template-columns: 3.3rem 1fr; grid-template-rows: 2rem auto;
+  font-family: var(--font-mono);
+}
+.corner { font-size: 0.8rem; color: var(--muted); display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.corner b { color: var(--ink); font-weight: 600; }
+.colheads, .rowheads { display: grid; color: var(--muted); font-size: 0.95rem; font-weight: 500; }
+.colheads > div, .rowheads > div { display: flex; align-items: center; justify-content: center; }
+.cells { position: relative; display: grid; border-top: 1.5px solid var(--ink); border-left: 1.5px solid var(--ink); }
+.cell {
+  position: relative; aspect-ratio: 1; min-width: 0;
+  font: 600 clamp(1.4rem, 7vw, 2rem)/1 var(--font-mono);
+  background: var(--surface); color: var(--ink);
+  border: 0; border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink);
+  border-radius: 0; cursor: pointer; padding: 0;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.cell:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.cell:focus-visible { outline: 3px solid var(--accent); outline-offset: -4px; z-index: 3; }
+.cell[data-v="0"] { color: var(--muted); font-weight: 400; }
+.cell[data-v="x"] { color: var(--dc); }
+.cell small {
+  position: absolute; left: 2px; top: 2px; z-index: 3; font-size: 0.65rem; font-weight: 400; color: var(--muted);
+  background: var(--surface); padding: 0 3px; border-radius: 3px; line-height: 1.3;
+}
+.cell.pop span { animation: pop 0.18s ease-out; display: inline-block; }
+@keyframes pop { from { transform: scale(1.5); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .cell.pop span { animation: none; }
+  .grp { transition: none !important; }
+}
+.overlay { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.grp {
+  position: absolute; border: 3px solid var(--c); border-radius: 14px;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  transition: opacity 0.15s;
+}
+.overlay.focused .grp:not(.on) { opacity: 0.12; }
+
+/* answer & shared panel headings */
+.answer h2, .panel-title { font-size: 0.85rem; font-weight: 500; color: var(--muted); margin: 0 0 0.45rem; text-transform: none; }
+.expr {
+  font-family: var(--font-mono); font-size: 1.35rem; font-weight: 600;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem;
+}
+.term {
+  font: inherit; color: var(--c); cursor: pointer;
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  border: 2px solid transparent; border-radius: 8px; padding: 0.1rem 0.45rem;
+}
+.term.on { border-color: var(--c); }
+.bar { text-decoration: overline; text-decoration-thickness: 2px; }
+.canon { font-family: var(--font-mono); font-size: 0.9rem; color: var(--muted); margin: 0 0 0.7rem; overflow-wrap: anywhere; }
+.why { list-style: none; margin: 0.9rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.55rem; }
+.why li { display: grid; grid-template-columns: 0.9rem 1fr; gap: 0.6rem; font-size: 0.95rem; }
+.why i { width: 0.9rem; height: 0.9rem; border-radius: 3px; background: var(--c); margin-top: 0.3rem; }
+.why .m { font-family: var(--font-mono); }
+.alts { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 0.3rem; }
+.altnote { margin: 0 0 0.8rem; }
+.note { font-size: 0.85rem; color: var(--muted); margin: 0.8rem 0 0; }
+.hidden-msg { color: var(--muted); margin: 0; }
+.rules { font-size: 0.92rem; color: var(--muted); }
+.rules summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+.rules ul { margin: 0.5rem 0 0; padding-left: 1.2rem; }
+
+/* Truth table panel */
+.tt-wrap { overflow-x: auto; max-width: 100%; }
+table.tt {
+  width: 100%; border-collapse: collapse; font-family: var(--font-mono);
+  font-size: 0.92rem; text-align: center;
+}
+table.tt th, table.tt td {
+  padding: 0.28rem 0.5rem; border-bottom: 1px solid var(--line);
+}
+table.tt thead th {
+  color: var(--muted); font-weight: 600; border-bottom: 1.5px solid var(--ink);
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+}
+table.tt td.tt-m { color: var(--muted); font-size: 0.82rem; }
+table.tt td.tt-f { font-weight: 600; border-left: 1.5px solid var(--line); }
+table.tt td.tt-f[data-v="0"] { color: var(--muted); font-weight: 400; }
+table.tt td.tt-f[data-v="1"] { color: var(--ink); font-weight: 600; }
+table.tt td.tt-f[data-v="x"] { color: var(--dc); font-weight: 600; }
+
+/* Forms panel */
+.forms-grid { display: flex; flex-direction: column; gap: 0.75rem; }
+.form-block {
+  padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 45%, var(--surface));
+}
+.form-block h3 {
+  font-size: 0.8rem; font-weight: 600; color: var(--muted); margin: 0 0 0.25rem;
+}
+.form-block .f-idx {
+  font-family: var(--font-mono); font-size: 0.85rem; color: var(--muted);
+  margin: 0 0 0.2rem; overflow-wrap: anywhere;
+}
+.form-block .f-exp {
+  font-family: var(--font-mono); font-size: 1rem; font-weight: 600; color: var(--ink);
+  margin: 0; overflow-wrap: anywhere;
+}
+.form-block .f-exp.f-canon { font-size: 0.9rem; font-weight: 500; }
+.f-term { color: var(--c, var(--ink)); }
+
+/* Circuit panel */
+.circuit-bar {
+  display: flex; flex-wrap: wrap; gap: 0.65rem 1.25rem; align-items: center;
+  margin-bottom: 0.75rem;
+}
+.circuit-panel { justify-self: center; align-self: center; width: 100%; }
+/* When the drawing is wider than a normal panel, the panel grows (centred) up to 95% of the window or 100rem. */
+.circuit-panel.wide { width: max(100%, min(95vw, 100rem)); max-width: none; }
+.circuit-error { color: var(--g0); font-weight: 600; }
+.circuit-note { font-size: 0.82rem; color: var(--muted); margin: 0.5rem 0 0; }
+.circuit-scroll {
+  width: 100%; overflow-x: auto; overflow-y: auto;
+  max-height: min(85vh, 60rem); /* height limit: beyond this the box scrolls */
+  border: 1px solid var(--line); border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 35%, var(--surface));
+  padding: 0.5rem;
+}
+.circuit-svg { display: block; font-family: var(--font-mono); }
+.circuit-svg .wire { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.circuit-svg .rail { fill: none; stroke: var(--ink); stroke-width: 2; }
+.circuit-svg .comp-rail { fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-dasharray: 4 2; }
+.circuit-svg .gate-body { fill: var(--surface); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.circuit-svg .solder { fill: var(--ink); }
+.circuit-svg .wire-label {
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+  paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round;
+}
+.circuit-svg .rail-label {
+  font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; fill: var(--ink);
+  text-anchor: middle;
+}
+.circuit-svg .out-label {
+  font-family: var(--font-mono); font-size: 13px; font-weight: 600; fill: var(--ink);
+  paint-order: stroke; stroke: var(--surface); stroke-width: 4px;
+}
+.gate-count {
+  font-family: var(--font-mono); font-size: 0.88rem; color: var(--muted);
+  margin: 0.6rem 0 0;
+}
+
+/* Theme toggle (top-right of header) */
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.theme-btn {
+  position: relative; flex: none; width: 2.75rem; height: 2.75rem; padding: 0;
+  display: grid; place-items: center; cursor: pointer; overflow: hidden;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 50%;
+  transition: transform .25s cubic-bezier(.34,1.56,.64,1), border-color .3s, box-shadow .4s, background-color .4s, color .4s;
+  -webkit-tap-highlight-color: transparent;
+}
+.theme-btn:hover { transform: scale(1.08); border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.theme-btn:active { transform: scale(.9); }
+.theme-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sun-moon { grid-area: 1 / 1; width: 1.6rem; height: 1.6rem; overflow: visible; color: #e08a00; transition: transform .8s cubic-bezier(.5,1.25,.4,1), color .5s; }
+.sun-moon .core { transform-origin: center; transition: transform .6s cubic-bezier(.5,1.25,.4,1); }
+.sun-moon .cut  { transition: transform .5s cubic-bezier(0,0,.3,1) .1s; }
+.sun-moon .beams { transform-origin: center; transition: transform .6s cubic-bezier(.5,1.5,.4,1), opacity .3s; }
+/* light mode: sun (rays out) */
+:root[data-theme="light"] .sun-moon .beams { opacity: 1; transform: rotate(0) scale(1); }
+/* dark mode: moon (core grows, a circle bites out a crescent, rays retract and spin) */
+:root[data-theme="dark"] .sun-moon { color: #cfe0ff; transform: rotate(-25deg); }
+:root[data-theme="dark"] .sun-moon .core { transform: scale(1.75); }
+:root[data-theme="dark"] .sun-moon .cut  { transform: translate(-10px, 7px); }
+:root[data-theme="dark"] .sun-moon .beams { opacity: 0; transform: rotate(-90deg) scale(.4); }
+.theme-btn .ring {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%);
+}
+.theme-btn.pop .ring { animation: ringPop .6s ease-out; }
+@keyframes ringPop { 0% { opacity: .9; transform: scale(.2); } 100% { opacity: 0; transform: scale(1.6); } }
+
+/* Circular reveal of the new theme (View Transitions API) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+/* Fallback: smooth colour fade when View Transitions are unavailable */
+html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *::after {
+  transition: background-color .5s ease, color .5s ease, border-color .5s ease, fill .5s ease, stroke .5s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-btn, .sun-moon, .sun-moon * { transition: none !important; }
+  .theme-btn.pop .ring { animation: none; }
+}
+
+/* ===== Modern glass UI ===== */
+:root, :root[data-theme="dark"] {
+  --glass: rgba(255,255,255,.06); --glass-hover: rgba(255,255,255,.11);
+  --glass-brd: rgba(255,255,255,.16); --glass-shine: rgba(255,255,255,.28);
+  --glass-shadow: 0 8px 30px rgba(0,0,0,.55);
+  --blob1: rgba(88,166,255,.30); --blob2: rgba(196,155,255,.24); --blob3: rgba(61,224,224,.16);
+}
+:root[data-theme="light"] {
+  --glass: rgba(255,255,255,.55); --glass-hover: rgba(255,255,255,.8);
+  --glass-brd: rgba(255,255,255,.9); --glass-shine: rgba(255,255,255,1);
+  --glass-shadow: 0 8px 30px rgba(40,60,100,.14);
+  --blob1: rgba(9,82,156,.22); --blob2: rgba(104,58,176,.18); --blob3: rgba(0,140,140,.16);
+}
+body { position: relative; min-height: 100vh; }
+/* soft colour glows behind everything, so the glass has something to blur */
+body::before {
+  content: ""; position: fixed; inset: -10%; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(40rem 32rem at 12% 8%,  var(--blob1), transparent 65%),
+    radial-gradient(36rem 30rem at 92% 22%, var(--blob2), transparent 65%),
+    radial-gradient(34rem 30rem at 55% 100%, var(--blob3), transparent 65%);
+  animation: drift 24s ease-in-out infinite alternate;
+}
+@keyframes drift { to { transform: translate3d(-2%, 3%, 0) scale(1.06); } }
+main { position: relative; }
+
+h1 {
+  font-size: clamp(1.6rem, 4vw, 2.1rem); font-weight: 600; letter-spacing: -.02em;
+  background: linear-gradient(100deg, var(--ink) 30%, var(--accent));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* glass panels */
+.panel {
+  background: var(--glass); border: 1px solid var(--glass-brd); border-radius: 18px;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-shine);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+}
+.circuit-scroll, .form-block { border-radius: 12px; }
+
+/* frosted-glass buttons */
+button.act, .seg, .theme-btn {
+  background: var(--glass); border: 1px solid var(--glass-brd);
+  box-shadow: 0 4px 14px rgba(0,0,0,.18), inset 0 1px 0 var(--glass-shine);
+  -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%);
+}
+button.act {
+  position: relative; overflow: hidden; border-radius: 999px; padding: 0.42rem 1rem;
+  transition: transform .2s cubic-bezier(.34,1.56,.64,1), background-color .25s, border-color .25s, box-shadow .25s;
+}
+/* light sweep across the button on hover */
+button.act::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, var(--glass-shine) 50%, transparent 70%);
+  transform: translateX(-120%); transition: transform .6s ease;
+}
+button.act:hover { background: var(--glass-hover); border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.22), inset 0 1px 0 var(--glass-shine); }
+button.act:hover::after { transform: translateX(120%); }
+button.act:active { transform: translateY(0) scale(.96); }
+
+/* segmented controls become glass pills */
+.seg { border-radius: 999px; padding: 3px; gap: 2px; overflow: visible; }
+.seg span { border-left: 0 !important; border-radius: 999px; padding: 0.3rem 0.9rem; transition: background-color .25s, color .25s, box-shadow .25s; }
+.seg label:hover input:not(:checked):not(:disabled) + span { background: var(--glass-hover); }
+.seg input:checked + span {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #fff));
+  color: var(--surface); box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 1px 0 rgba(255,255,255,.4);
+}
+
+/* theme button keeps its glass look */
+.theme-btn { width: 3rem; height: 3rem; }
+.theme-btn:hover { background: var(--glass-hover); }
+
+/* nicer checkboxes row and details */
+.check { padding: 0.2rem 0.2rem; border-radius: 8px; transition: color .2s; }
+.check:hover { color: var(--accent); }
+.rules { padding: 0.75rem 1rem; }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, button.act, .seg, .theme-btn { background: var(--surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
+  button.act, button.act::after { transition: none; }
+}
+
+/* ===== Sliding thumb + immersive map transitions ===== */
+.seg { position: relative; }
+.seg label { z-index: 1; }
+.seg .thumb { position: absolute; top: 3px; bottom: 3px; left: 0; width: 0; z-index: 0; pointer-events: none; }
+.seg.thumb-ready .thumb { transition: transform .55s cubic-bezier(.5,1.35,.35,1), width .55s cubic-bezier(.5,1.35,.35,1); }
+.seg .thumb i {
+  display: block; width: 100%; height: 100%; border-radius: 999px; transform-origin: center;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #fff));
+  box-shadow: 0 2px 14px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255,255,255,.45);
+}
+.seg .thumb i.jelly { animation: jelly .6s cubic-bezier(.3,1.2,.4,1); }
+@keyframes jelly {
+  0% { transform: scale(1,1); } 30% { transform: scale(1.22,.86); }
+  60% { transform: scale(.94,1.08); } 100% { transform: scale(1,1); }
+}
+.seg.has-thumb input:checked + span { background: transparent; box-shadow: none; color: var(--surface); }
+.seg.has-thumb span { position: relative; transition: color .3s ease, transform .2s ease; }
+.seg.has-thumb label:active span { transform: scale(.93); }
+.seg.has-thumb label:hover input:not(:checked):not(:disabled) + span { background: transparent; color: var(--accent); }
+
+/* map: leaving, entering (diagonal cascade) and the SOP/POS wave */
+.kmap { transition: opacity .19s ease, transform .19s ease, filter .19s ease; }
+.kmap.leaving { opacity: 0; transform: scale(.94); filter: blur(6px); }
+.kmap.entering .cell { animation: cellIn .6s cubic-bezier(.34,1.56,.64,1) var(--d, 0ms) both; }
+.kmap.entering .colheads > div, .kmap.entering .rowheads > div, .kmap.entering .corner { animation: headIn .5s ease .05s both; }
+@keyframes cellIn {
+  from { opacity: 0; transform: scale(.4) translateY(12px); filter: blur(6px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+@keyframes headIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+.kmap.wave .cell { animation: waveSoft .9s ease var(--d, 0ms) both; }
+.kmap.wave[data-target="1"] .cell[data-v="1"],
+.kmap.wave[data-target="0"] .cell[data-v="0"] { animation: waveHit 1.05s cubic-bezier(.3,1.3,.5,1) var(--d, 0ms) both; z-index: 4; }
+@keyframes waveSoft { 0% { opacity: 1; } 30% { opacity: .4; } 100% { opacity: 1; } }
+@keyframes waveHit {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.16);
+         background: color-mix(in srgb, var(--accent) 32%, var(--surface));
+         box-shadow: inset 0 0 0 2px var(--accent), 0 0 26px color-mix(in srgb, var(--accent) 65%, transparent); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seg .thumb, .seg .thumb i, .kmap, .kmap .cell { transition: none !important; animation: none !important; }
+}
+
+/* ===== Thumb fix: always covers the full label, text stays readable ===== */
+.seg .thumb { top: 1px; bottom: 1px; }
+.seg .thumb i {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, transparent), color-mix(in srgb, var(--accent) 28%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  box-shadow: 0 2px 16px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.35);
+  -webkit-backdrop-filter: blur(8px) saturate(170%); backdrop-filter: blur(8px) saturate(170%);
+}
+.seg.thumb-ready .thumb { transition: transform .5s cubic-bezier(.4,1.2,.4,1), width .5s cubic-bezier(.4,1.2,.4,1); }
+/* same weight for every option so labels never change width when selected */
+.seg span, .seg input:checked + span { font-weight: 600; }
+.seg.has-thumb input:checked + span { color: var(--ink); }
+.seg.has-thumb span { padding: 0.32rem 1rem; }
+.seg.has-thumb label:hover input:not(:checked):not(:disabled) + span { color: var(--accent); }
+
+/* ===== Bigger selector bar ===== */
+.seg { padding: 5px; }
+.seg .thumb { top: 2px; bottom: 2px; }
+.seg.has-thumb span, .seg span { padding: 0.45rem 1.2rem; font-size: 0.97rem; }
+
+/* ===== Animated glass checkboxes ===== */
+.checks { gap: 0.6rem; }
+.check {
+  position: relative; padding: 0.4rem 0.95rem 0.4rem 0.55rem; gap: 0.6rem; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--glass-brd);
+  box-shadow: 0 3px 12px rgba(0,0,0,.14), inset 0 1px 0 var(--glass-shine);
+  -webkit-backdrop-filter: blur(12px) saturate(170%); backdrop-filter: blur(12px) saturate(170%);
+  transition: transform .25s cubic-bezier(.34,1.56,.64,1), background-color .3s, border-color .3s, box-shadow .3s, color .3s;
+}
+.check:hover { transform: translateY(-2px); background: var(--glass-hover); }
+.check:active { transform: scale(.95); }
+.check:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 24%, var(--glass)), var(--glass));
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 var(--glass-shine);
+}
+.check:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.check .box { position: relative; flex: none; width: 1.4rem; height: 1.4rem; display: inline-block; }
+.check .box input {
+  -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  border-radius: 8px; cursor: pointer; background: var(--glass); border: 1.5px solid var(--line);
+  transition: background .3s, border-color .3s, box-shadow .3s, transform .2s;
+}
+.check:hover .box input { border-color: var(--accent); }
+.check .box input:checked {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #fff));
+  border-color: var(--accent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent);
+  animation: boxPop .5s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes boxPop { 0% { transform: scale(1); } 35% { transform: scale(.78); } 70% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.check .tick { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--surface); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.check .tick path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .2s ease; }
+.check input:checked ~ .tick path { stroke-dashoffset: 0; transition: stroke-dashoffset .38s cubic-bezier(.65,0,.35,1) .12s; }
+.check .burst { position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; pointer-events: none; }
+.check input:checked ~ .burst { animation: burst .65s ease-out; }
+@keyframes burst { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(2.3); opacity: 0; } }
+.check .spark { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: var(--accent); opacity: 0; pointer-events: none; }
+.check input:checked ~ .spark { animation: spark .6s ease-out; }
+@keyframes spark {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-1.7rem) scale(.2); }
+}
+.check .txt { position: relative; transition: transform .35s cubic-bezier(.34,1.56,.64,1), color .3s; }
+.check .txt::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent); transform: scaleX(0); transform-origin: left;
+  transition: transform .45s cubic-bezier(.2,.9,.3,1);
+}
+.check:has(input:checked) .txt { transform: translateX(2px); }
+.check:has(input:checked) .txt::after { transform: scaleX(1); }
+
+/* panels / groups appear with a soft rise when their box is ticked */
+.reveal { animation: panelIn .65s cubic-bezier(.2,.9,.3,1); }
+@keyframes panelIn { from { opacity: 0; transform: translateY(16px) scale(.98); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+.overlay.reveal { animation: none; }
+.overlay.reveal .grp { animation: grpIn .55s cubic-bezier(.34,1.56,.64,1) both; }
+@keyframes grpIn { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .check, .check *, .reveal, .overlay.reveal .grp { animation: none !important; transition: none !important; }
+}
+
+/* ===== Thumb: roomier and guaranteed to cover the label ===== */
+.seg { padding: 7px; }
+.seg .thumb { top: 1px; bottom: 1px; }
+.seg.has-thumb span { transition: color .3s ease, transform .2s ease, background-color 0s; }
+.seg.has-thumb input:checked + span {
+  background: transparent;
+}
+
+/* ===== Same feel on every button ===== */
+button.act, button.term, button.theme-btn { position: relative; overflow: hidden; }
+button.term { overflow: hidden; transition: transform .2s cubic-bezier(.34,1.56,.64,1), background-color .25s, border-color .25s, box-shadow .25s; }
+button.term:hover { transform: translateY(-2px); box-shadow: 0 6px 16px color-mix(in srgb, var(--c) 35%, transparent); }
+.jelly-btn { animation: jellyBtn .6s cubic-bezier(.3,1.2,.4,1); }
+@keyframes jellyBtn {
+  0% { transform: scale(1,1); } 30% { transform: scale(1.14,.84); }
+  60% { transform: scale(.95,1.08); } 100% { transform: scale(1,1); }
+}
+.rip {
+  position: absolute; border-radius: 50%; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent), transparent 70%);
+  transform: scale(0); opacity: .9; animation: rip .65s ease-out forwards;
+}
+@keyframes rip { to { transform: scale(1); opacity: 0; } }
+button.act, button.term { isolation: isolate; }
+
+/* map cascade for All blank / All 0 / All 1 / Random */
+.kmap.cascade .cell { animation: cascade .8s cubic-bezier(.34,1.4,.5,1) var(--d, 0ms) both; }
+@keyframes cascade {
+  0% { transform: scale(1); } 35% { transform: scale(.8); opacity: .5; }
+  70% { transform: scale(1.1); opacity: 1;
+        box-shadow: inset 0 0 0 2px var(--accent), 0 0 20px color-mix(in srgb, var(--accent) 55%, transparent); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .jelly-btn, .rip, .kmap.cascade .cell { animation: none !important; } }
+
+/* ===== Compact controls inside the circuit panel ===== */
+.circuit-bar { gap: 0.45rem 1rem; margin-bottom: 0.6rem; }
+.circuit-bar legend { font-size: 0.78rem; margin-right: 0.3rem; }
+.circuit-bar fieldset { gap: 0.3rem; }
+.circuit-bar .seg { padding: 4px; }
+.circuit-bar .seg span, .circuit-bar .seg.has-thumb span { padding: 0.26rem 0.8rem; font-size: 0.82rem; }
+.circuit-panel .alts { gap: 0.4rem; margin-bottom: 0.5rem; }
+.circuit-panel button.act { padding: 0.28rem 0.75rem; font-size: 0.82rem; }
+
+/* v3 layout: tabs, fields, equation panel */
+/* right-hand column beside the map: Show + equation + answer */
+.side { display: contents; }
+@media (min-width: 900px) {
+  .side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  .side > .panel { min-width: 0; }
+}
+@media (max-width: 899.98px) {
+  #answer { order: 1; } #formsPanel { order: 2; } #circuitPanel { order: 3; } main > .rules { order: 4; }
+}
+.howto summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; margin-top: 0.3rem; }
+.tabs { display: flex; gap: 0.25rem; width: 100%; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tab { font: inherit; font-size: 0.92rem; font-weight: 500; color: var(--muted); background: none; border: 0;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 0.4rem 0.8rem; cursor: pointer; white-space: nowrap; }
+.tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+.tabpane { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; width: 100%; padding-top: 0.25rem; }
+.tabpane[hidden], .msg[hidden] { display: none; }
+.fld { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; color: var(--muted); flex: 1 1 9rem; }
+.fld input { font: 500 1rem var(--font-mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 0.4rem 0.6rem; width: 100%; min-width: 0; }
+.fld input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.names { display: flex; gap: 0.6rem; }
+.names .fld { flex: 0 0 4.4rem; }
+.names input { text-align: center; text-transform: none; }
+.msg { margin: 0; width: 100%; font-size: 0.88rem; color: var(--dc); }
+.simp-box { margin-top: 0.7rem; padding: 0.6rem 0.8rem; border: 1px solid var(--accent); border-radius: 8px; }
+.simp-box h3 { margin: 0 0 0.3rem; font-size: 0.85rem; font-weight: 600; color: var(--accent); }
+.simp-box p { margin: 0.15rem 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.eqpanel[hidden] { display: none; }
+.eqpanel .canon { margin: 0.15rem 0; }
+
+/* v3.1 motion */
+@keyframes rise { from { opacity: 0; transform: translateY(22px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes paneIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes popin { 0% { opacity: 0; transform: translateY(16px) scale(.94); } 60% { transform: translateY(-3px) scale(1.01); } 100% { opacity: 1; transform: none; } }
+@keyframes glow { 0%,100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 22px 0 color-mix(in srgb, var(--accent) 38%, transparent); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.sr { opacity: 0; transform: translateY(26px) scale(.98); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.8,.2,1); transition-delay: var(--sd, 0ms); }
+.sr.in { opacity: 1; transform: none; }
+.tabpane:not([hidden]) { animation: paneIn .35s cubic-bezier(.2,.8,.2,1) both; }
+.tab { transition: color .2s, border-color .25s; }
+.eqpanel.pop-in { animation: popin .55s cubic-bezier(.2,.9,.3,1) both; }
+.simp-box { animation: glow 3.2s ease-in-out infinite; }
+.simp-box p { animation: rise .5s both; }
+.simp-box p:nth-of-type(2) { animation-delay: .12s; }
+.cell { transition: transform .12s ease, background .25s; }
+.cell:active { transform: scale(.93); }
+h1 { background: linear-gradient(90deg, var(--ink) 0%, var(--accent) 50%, var(--ink) 100%); background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 7s linear infinite; }
+.mapwrap { transition: transform .25s ease-out; will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  .sr { opacity: 1; transform: none; transition: none; }
+  .tabpane:not([hidden]), .eqpanel.pop-in, .simp-box, .simp-box p, h1 { animation: none; }
+  h1 { background: none; color: var(--ink); }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="title-row">
+      <h1>K-Map Playground 3.1</h1>
+      <button id="themeBtn" class="theme-btn" type="button" aria-label="Switch to light mode" title="Switch to light mode">
+        <span class="ring"></span>
+        <svg class="sun-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <mask id="moonMask">
+            <rect x="0" y="0" width="24" height="24" fill="#fff"/>
+            <circle class="cut" cx="25" cy="0" r="6" fill="#000"/>
+          </mask>
+          <circle class="core" cx="12" cy="12" r="5" mask="url(#moonMask)" fill="currentColor"/>
+          <g class="beams" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>
+          </g>
+        </svg>
+      </button>
+    </div>
+    <details class="howto"><summary>How to use</summary>
+<p class="lead">Tap a cell to change it: <b>0 → 1 → X</b> (X is a don't care). Make the groups yourself first, then tick <b>Show groups</b> and <b>Show answer</b> to check. They hide again whenever the map changes.</p>
+    <p class="lead"><b>All blank</b> gives an empty map to fill in. A blank cell counts as 0 when you group the 1s, and as 1 when you group the 0s.</p>
+  </details>
+</header>
+
+  <section class="panel controls" aria-label="Settings">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" class="tab on" aria-selected="true" data-tab="tMap">Map</button>
+      <button type="button" role="tab" class="tab" aria-selected="false" data-tab="tEq">Enter equation</button>
+      <button type="button" role="tab" class="tab" aria-selected="false" data-tab="tNames">Variable names</button>
+    </div>
+    <div class="tabpane" id="tMap">
+    <fieldset>
+      <legend>Variables</legend>
+      <div class="seg">
+        <label><input type="radio" name="nvars" id="n2" value="2"><span>2</span></label>
+        <label><input type="radio" name="nvars" id="n3" value="3"><span>3</span></label>
+        <label><input type="radio" name="nvars" id="n4" value="4" checked><span>4</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Group the</legend>
+      <div class="seg">
+        <label><input type="radio" name="mode" id="msop" value="sop" checked><span>1s (SOP)</span></label>
+        <label><input type="radio" name="mode" id="mpos" value="pos"><span>0s (POS)</span></label>
+      </div>
+    </fieldset>
+    <div class="btns">
+      <button class="act" id="bBlank" type="button">All blank</button>
+      <button class="act" id="bClear" type="button">All 0</button>
+      <button class="act" id="bOnes" type="button">All 1</button>
+      <button class="act" id="bRandom" type="button">Random</button>
+    </div>
+    </div>
+    <div class="tabpane" id="tEq" hidden>
+      <fieldset><legend>Form</legend><div class="seg">
+        <label><input type="radio" name="tmode" id="tmMin" value="m" checked><span>Minterms Σm</span></label>
+        <label><input type="radio" name="tmode" id="tmMax" value="M"><span>Maxterms ΠM</span></label>
+      </div></fieldset>
+      <label class="fld">Terms<input id="eqTerms" inputmode="numeric" autocomplete="off" placeholder="e.g. 0, 2, 5, 7"></label>
+      <label class="fld">Don't cares (optional)<input id="eqDc" inputmode="numeric" autocomplete="off" placeholder="e.g. 15"></label>
+      <button class="act" id="eqApply" type="button">Apply to map</button>
+      <p class="msg" id="eqMsg" role="alert" hidden></p>
+    </div>
+    <div class="tabpane" id="tNames" hidden>
+      <div class="names">
+        <label class="fld">1st<input id="vn0" maxlength="2" value="A" autocomplete="off"></label>
+        <label class="fld">2nd<input id="vn1" maxlength="2" value="B" autocomplete="off"></label>
+        <label class="fld">3rd<input id="vn2" maxlength="2" value="C" autocomplete="off"></label>
+        <label class="fld">4th<input id="vn3" maxlength="2" value="D" autocomplete="off"></label>
+      </div>
+      <button class="act" id="vnReset" type="button">Reset to A B C D</button>
+      <p class="msg" id="vnMsg" role="alert" hidden></p>
+    </div>
+  </section>
+
+  <section class="panel mapwrap" aria-label="Karnaugh map">
+    <div class="kmap" id="kmap">
+      <div class="corner" id="corner"></div>
+      <div class="colheads" id="colheads"></div>
+      <div class="rowheads" id="rowheads"></div>
+      <div class="cells" id="cells"></div>
+    </div>
+  </section>
+
+  <div class="side">
+  <section class="panel showbar" aria-label="Reveal">
+    <h2 class="panel-title">Show</h2>
+    <div class="checks">
+      <label class="check"><input type="checkbox" id="showG"> Show groups</label>
+      <label class="check"><input type="checkbox" id="showA"> Show answer</label>
+      <label class="check"><input type="checkbox" id="showT"> Show truth table</label>
+      <label class="check"><input type="checkbox" id="showF"> Show forms</label>
+      <label class="check"><input type="checkbox" id="showC"> Show circuit</label>
+    </div>
+  </section>
+
+  <section class="panel eqpanel" aria-live="polite" id="eqPanel" aria-label="Equation"></section>
+
+  <section class="panel answer" aria-live="polite" id="answer"></section>
+  </div>
+
+  <section class="panel" aria-live="polite" id="truthPanel" aria-label="Truth table"></section>
+
+  <section class="panel" aria-live="polite" id="formsPanel" aria-label="Boolean forms"></section>
+
+  <section class="panel circuit-panel" aria-live="polite" id="circuitPanel" aria-label="Logic circuit"></section>
+
+  <details class="panel rules">
+    <summary>Rules for grouping</summary>
+    <ul>
+      <li>A group has 1, 2, 4, 8 or 16 cells. Never 3, 5 or 6.</li>
+      <li>A group is a rectangle. It can wrap around: the left edge touches the right edge, and the top touches the bottom.</li>
+      <li>Make each group as big as possible, and use as few groups as possible.</li>
+      <li>Groups may overlap.</li>
+      <li>Use an X only when it makes a group bigger. An X never needs a group of its own.</li>
+      <li>Inside a group, a variable that changes drops out. A variable that stays the same is kept.</li>
+    </ul>
+  </details>
+</main>
+
+<script>
+/* ---------- solver (Quine-McCluskey + smallest cover) ---------- */
+function popcount(x) { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; }
+
+let VARS = ['A', 'B', 'C', 'D'];
+const VJ = a => a.join(VARS.some(v => v.length > 1) ? '·' : '');
+function solve(n, cells, mode) {
+  const target = mode === 'sop' ? 1 : 0;
+  const req = [], dc = [];
+  cells.forEach((v, m) => { if (v === target) req.push(m); else if (v === 'x') dc.push(m); });
+  if (!req.length) return { terms: [], solutions: [[]], constant: mode === 'sop' ? '0' : '1', req, dc };
+
+  let cur = new Map();
+  req.concat(dc).forEach(m => cur.set(m + ',0', { val: m, mask: 0 }));
+  let primes = [];
+  while (cur.size) {
+    const arr = [...cur.values()], used = new Set(), next = new Map();
+    for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+      const a = arr[i], b = arr[j];
+      if (a.mask !== b.mask) continue;
+      const d = a.val ^ b.val;
+      if (d && (d & (d - 1)) === 0) {
+        const t = { val: a.val & ~d, mask: a.mask | d };
+        next.set(t.val + ',' + t.mask, t);
+        used.add(i); used.add(j);
+      }
+    }
+    arr.forEach((t, i) => { if (!used.has(i)) primes.push(t); });
+    cur = next;
+  }
+  primes.forEach(p => {
+    p.bits = 0;
+    req.forEach(m => { if ((m & ~p.mask) === p.val) p.bits |= (1 << m); });
+    p.lits = n - popcount(p.mask);
+  });
+  primes = primes.filter(p => p.bits !== 0).sort((a, b) => a.lits - b.lits);
+
+  const whole = primes.find(p => p.lits === 0);
+  if (whole) return { terms: [whole], solutions: [[whole]], constant: mode === 'sop' ? '1' : '0', req, dc };
+
+  const sols = new Map(); let bestCost = Infinity;
+  const all = req.reduce((b, m) => b | (1 << m), 0);
+  (function rec(unc, chosen, cost) {
+    if (cost > bestCost) return;
+    if (!unc) {
+      if (cost < bestCost) { bestCost = cost; sols.clear(); }
+      const k = chosen.map(p => p.val + ',' + p.mask).sort().join('|');
+      if (!sols.has(k)) sols.set(k, chosen.slice());
+      return;
+    }
+    let opts = null;
+    for (const m of req) {
+      if (!((unc >> m) & 1)) continue;
+      const o = primes.filter(p => (p.bits >> m) & 1);
+      if (!opts || o.length < opts.length) opts = o;
+    }
+    for (const p of opts) { chosen.push(p); rec(unc & ~p.bits, chosen, cost + 100 + p.lits); chosen.pop(); }
+  })(all, [], 0);
+
+  const solutions = [...sols.values()].map(b => b.sort((x, y) => groupCells(n, x)[0] - groupCells(n, y)[0] || x.lits - y.lits));
+  return { terms: solutions[0], solutions, constant: null, req, dc };
+}
+
+function groupCells(n, p) {
+  const out = [];
+  for (let m = 0; m < (1 << n); m++) if ((m & ~p.mask) === p.val) out.push(m);
+  return out;
+}
+
+/* literals of a term: [{name, bar}] */
+function literals(n, p, mode) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const bit = 1 << (n - 1 - i);
+    if (p.mask & bit) continue;
+    const v = (p.val & bit) ? 1 : 0;
+    out.push({ name: VARS[i], v, bar: mode === 'sop' ? v === 0 : v === 1 });
+  }
+  return out;
+}
+/* ---------- end solver ---------- */
+
+/* ---------- circuit netlist builder, layout & self-check ---------- */
+function formatLit(l) { return l.bar ? l.name + '′' : l.name; }
+
+function formatTermForMode(n, p, mode) {
+  const ls = literals(n, p, mode);
+  if (mode === 'sop') return VJ(ls.map(formatLit));
+  const s = ls.map(formatLit).join(' + ');
+  return ls.length > 1 ? '(' + s + ')' : s;
+}
+
+function formatExprFromSolve(n, res, mode, altIdx) {
+  if (res.constant !== null) return res.constant;
+  const sol = res.solutions[(altIdx || 0) % res.solutions.length];
+  if (mode === 'sop') return sol.map(p => formatTermForMode(n, p, 'sop')).join(' + ');
+  return sol.map(p => formatTermForMode(n, p, 'pos')).join('');
+}
+
+function evalCircuitNode(node, m, n) {
+  if (node.op === 'CONST') return node.val;
+  if (node.op === 'VAR') {
+    const idx = VARS.indexOf(node.name);
+    return (m >> (n - 1 - idx)) & 1;
+  }
+  if (node.op === 'NOT') return 1 - evalCircuitNode(node.a, m, n);
+  const va = evalCircuitNode(node.a, m, n) ^ (node.bubbleA ? 1 : 0);
+  const vb = evalCircuitNode(node.b, m, n) ^ (node.bubbleB ? 1 : 0);
+  if (node.op === 'AND') return va & vb;
+  if (node.op === 'OR') return va | vb;
+  if (node.op === 'NAND') return 1 - (va & vb);
+  if (node.op === 'NOR') return 1 - (va | vb);
+  return 0;
+}
+
+function wireSimplifiedSOP(node, n) {
+  const wireCells = [];
+  for (let m = 0; m < (1 << n); m++) wireCells.push(evalCircuitNode(node, m, n));
+  const res = solve(n, wireCells, 'sop');
+  return formatExprFromSolve(n, res, 'sop', 0);
+}
+
+function buildBalancedTree(items, makeBinary) {
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return makeBinary(items[0], items[1]);
+  const mid = Math.ceil(items.length / 2);
+  const left = buildBalancedTree(items.slice(0, mid), makeBinary);
+  const right = buildBalancedTree(items.slice(mid), makeBinary);
+  return makeBinary(left, right);
+}
+
+function buildCircuitNetlist(n, cells, mode, altIdx, gateMode, invMode) {
+  const effCells = cells.map(v => v === 'b' ? (mode === 'sop' ? 0 : 1) : v);
+  const res = solve(n, effCells, mode);
+  if (res.constant !== null) {
+    const net = {
+      constant: res.constant, singleWire: false, gates: [],
+      root: { op: 'CONST', val: +res.constant, expr: res.constant, label: res.constant },
+      res, terms: []
+    };
+    verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode);
+    return net;
+  }
+
+  const terms = res.solutions[(altIdx || 0) % res.solutions.length];
+  const varNodes = {};
+  for (let i = 0; i < n; i++) {
+    const v = VARS[i];
+    varNodes[v] = { id: 'var_' + v, op: 'VAR', name: v, group: -1, expr: v, nandExpr: v, nandShort: v };
+  }
+
+  /* Edge case: single-literal function */
+  if (terms.length === 1) {
+    const ls = literals(n, terms[0], mode);
+    if (ls.length === 1) {
+      const l = ls[0];
+      const vNode = varNodes[l.name];
+      if (!l.bar) {
+        const net = { constant: null, singleWire: true, gates: [], root: vNode, res, terms };
+        verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode);
+        return net;
+      } else {
+        if (gateMode === 'nand' || gateMode === 'nor') {
+          const isNor = gateMode === 'nor';
+          const g = {
+            id: 'inv_' + l.name, op: isNor ? 'NOR' : 'NAND', a: vNode, b: vNode, tied: true,
+            group: 0, isInputInv: true, varName: l.name,
+            nandExpr: '(' + VJ([l.name, l.name]) + ')′',
+            nandShort: l.name + '′',
+            expr: l.name + '′'
+          };
+          g.label = isNor ? g.expr : g.nandExpr + ' = ' + g.expr;
+          const net = { constant: null, singleWire: false, gates: [g], root: g, res, terms };
+          verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode);
+          return net;
+        } else {
+          const g = {
+            id: 'inv_' + l.name, op: 'NOT', a: vNode,
+            group: 0, isInputInv: true, varName: l.name,
+            expr: l.name + '′', label: l.name + '′'
+          };
+          const net = { constant: null, singleWire: false, gates: [g], root: g, res, terms };
+          verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode);
+          return net;
+        }
+      }
+    }
+  }
+
+  const termOp = mode === 'sop' ? 'AND' : 'OR';
+  const combOp = mode === 'sop' ? 'OR' : 'AND';
+
+  if (gateMode === 'basic') {
+    const gates = [];
+    const invNodes = {};
+    let gid = 0;
+
+    const termRoots = terms.map((p, idx) => {
+      const ls = literals(n, p, mode);
+      const inputs = ls.map(l => {
+        if (!l.bar) return { node: varNodes[l.name], bubble: false, litExpr: l.name, group: idx };
+        if (invMode === 'bubbles') {
+          return { node: varNodes[l.name], bubble: true, litExpr: l.name + '′', group: idx };
+        } else {
+          if (!invNodes[l.name]) {
+            const inv = {
+              id: 'inv_' + l.name, op: 'NOT', a: varNodes[l.name],
+              group: -1, isInputInv: true, varName: l.name,
+              expr: l.name + '′', label: l.name + '′'
+            };
+            invNodes[l.name] = inv;
+            gates.push(inv);
+          }
+          return { node: invNodes[l.name], bubble: false, litExpr: l.name + '′', group: idx };
+        }
+      });
+
+      return buildBalancedTree(inputs, (inA, inB) => {
+        const expr = termOp === 'AND'
+          ? VJ([inA.litExpr, inB.litExpr])
+          : inA.litExpr + ' + ' + inB.litExpr;
+        const g = {
+          id: 'g_' + (++gid), op: termOp,
+          a: inA.node, b: inB.node,
+          bubbleA: !!inA.bubble, bubbleB: !!inB.bubble,
+          group: idx, expr, label: expr
+        };
+        gates.push(g);
+        return { node: g, bubble: false, litExpr: expr, group: idx };
+      });
+    });
+
+    const rootWrap = buildBalancedTree(termRoots, (inA, inB) => {
+      const fmt = w => (combOp === 'AND' && (w.node.op === 'OR' || w.litExpr.includes(' + ')))
+        ? '(' + w.litExpr + ')'
+        : w.litExpr;
+      const expr = combOp === 'OR' ? inA.litExpr + ' + ' + inB.litExpr : VJ([fmt(inA), fmt(inB)]);
+      const g = {
+        id: 'g_' + (++gid), op: combOp,
+        a: inA.node, b: inB.node,
+        bubbleA: !!inA.bubble, bubbleB: !!inB.bubble,
+        group: -1, expr, label: expr, isCombine: true,
+        groupA: inA.group, groupB: inB.group
+      };
+      gates.push(g);
+      return { node: g, bubble: false, litExpr: expr, group: -1 };
+    });
+
+    const net = { constant: null, singleWire: false, gates, root: rootWrap.node, res, terms };
+    verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode);
+    return net;
+  }
+
+  /* NAND-only / NOR-only mode (U = NAND or NOR):
+     Build the Basic netlist first, then convert it. NOT x = U(x,x).
+       NAND: AND(x,y) = NOT(NAND(x,y));   OR(x,y)  = NAND(NOT x, NOT y)
+       NOR : OR(x,y)  = NOT(NOR(x,y));    AND(x,y) = NOR(NOT x, NOT y)
+     Then cancel double inversions (NOT(NOT x) = x) and merge duplicate gates. */
+  const U = gateMode === 'nor' ? 'NOR' : 'NAND';
+  const directOp = U === 'NAND' ? 'AND' : 'OR';   /* the basic gate that equals "U followed by NOT" */
+
+  const basicTermRoots = terms.map((p, idx) => {
+    const ls = literals(n, p, mode);
+    const lNodes = ls.map(l => l.bar
+      ? { op: 'NOT', a: { op: 'VAR', name: l.name, group: -1 }, group: idx }
+      : { op: 'VAR', name: l.name, group: idx });
+    return buildBalancedTree(lNodes, (a, b) => ({ op: termOp, a, b, group: idx }));
+  });
+
+  const basicRoot = buildBalancedTree(basicTermRoots, (a, b) => ({
+    op: combOp, a, b, group: -1, isCombine: true,
+    groupA: a.group, groupB: b.group
+  }));
+
+  function makeNot(u, group, isCombine) {
+    if (u.op === 'NOT') return u.a; /* NOT(NOT x) = x */
+    return { op: 'NOT', a: u, group: u.op === 'VAR' ? -1 : group, isCombine: !!isCombine };
+  }
+
+  function toUniv(node) {
+    if (node.op === 'VAR') return node;
+    if (node.op === 'NOT') return makeNot(toUniv(node.a), node.group, node.isCombine);
+    if (node.op === directOp) {
+      const na = toUniv(node.a), nb = toUniv(node.b);
+      const g = {
+        op: U, a: na, b: nb, group: node.group, isCombine: !!node.isCombine,
+        groupA: node.groupA !== undefined ? node.groupA : na.group,
+        groupB: node.groupB !== undefined ? node.groupB : nb.group
+      };
+      return makeNot(g, node.group, node.isCombine);
+    }
+    const na = makeNot(toUniv(node.a), node.a.group, node.a.isCombine);
+    const nb = makeNot(toUniv(node.b), node.b.group, node.b.isCombine);
+    return {
+      op: U, a: na, b: nb, group: node.group, isCombine: !!node.isCombine,
+      groupA: node.groupA !== undefined ? node.groupA : node.a.group,
+      groupB: node.groupB !== undefined ? node.groupB : node.b.group
+    };
+  }
+
+  const univAst = toUniv(basicRoot);
+  const gates = [];
+  const memo = new Map();
+  let gid = 0;
+
+  function materialize(node) {
+    if (node.op === 'VAR') return varNodes[node.name];
+    let a, b, tied = false, group = node.group, isCombine = !!node.isCombine;
+    if (node.op === 'NOT') {
+      a = materialize(node.a);
+      b = a;
+      tied = true;
+    } else {
+      a = materialize(node.a);
+      b = materialize(node.b);
+      if (a.id === b.id) tied = true;
+    }
+    const isInputInv = tied && a.op === 'VAR';
+    const pairKey = a.id <= b.id ? a.id + '|' + b.id : b.id + '|' + a.id;
+    const key = isInputInv ? ('inv:' + a.name) : (group + ':' + pairKey);
+    if (memo.has(key)) return memo.get(key);
+
+    const nandExpr = isInputInv
+      ? '(' + VJ([a.name, a.name]) + ')′'
+      : tied
+        ? '(' + a.nandShort + ')′'
+        : '(' + VJ([a.nandShort, b.nandShort]) + ')′';
+    const g = {
+      id: isInputInv ? 'inv_' + a.name : 'g_' + (++gid),
+      op: U, a, b, tied,
+      group: isInputInv ? -1 : group,
+      groupA: node.groupA !== undefined ? node.groupA : a.group,
+      groupB: node.groupB !== undefined ? node.groupB : b.group,
+      isInputInv,
+      varName: isInputInv ? a.name : null,
+      isCombine,
+      nandExpr
+    };
+    const sopEq = wireSimplifiedSOP(g, n);
+    g.expr = sopEq;
+    g.nandShort = isInputInv ? (a.name + '′') : nandExpr;
+    g.label = U === 'NAND' ? nandExpr + ' = ' + sopEq : sopEq;   /* NOR labels show the simplified equivalent only */
+    memo.set(key, g);
+    gates.push(g);
+    return g;
+  }
+
+  const root = materialize(univAst);
+  const net = { constant: null, singleWire: false, gates, root, res, terms };
+  verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode);
+  return net;
+}
+
+function verifyCircuitTruthTable(n, effCells, net, mode, gateMode, invMode) {
+  net.verify = { ok: true };
+  for (let m = 0; m < (1 << n); m++) {
+    if (effCells[m] === 'x') continue;
+    const actual = evalCircuitNode(net.root, m, n);
+    if (actual !== effCells[m]) {
+      console.assert(false,
+        'Circuit self-check failed at m=' + m + ' (' + mode + ', ' + gateMode + ', ' + invMode + '): expected ' + effCells[m] + ', got ' + actual);
+      net.verify = { ok: false, m, expected: effCells[m], actual };
+      break;
+    }
+  }
+  return net.verify;
+}
+
+function layoutCircuitOnce(n, net, gateMode, extra) {
+  if (net.constant !== null) return { constant: net.constant };
+
+  const GATE_W = 60, GATE_H = 40;
+  const BASE_COL_GAP = 84;
+  const ROW_GAP = 22;
+  const ROW_STEP = GATE_H + ROW_GAP;
+
+  const railStartX = 26;
+  const railSpacing = 22;
+  const railX = {};
+  for (let i = 0; i < n; i++) {
+    const v = VARS[i];
+    railX[v] = railStartX + i * railSpacing;
+  }
+  const railsRightX = railStartX + (n - 1) * railSpacing;
+
+  if (net.singleWire) {
+    const v = net.root.name;
+    const y = 54;
+    const outX = railsRightX + 110;
+    return {
+      width: outX + 70,
+      height: 92,
+      rails: VARS.slice(0, n).map(name => ({ name, x: railX[name], y1: 26, y2: 76 })),
+      compRails: [],
+      gatePos: new Map(),
+      gates: [],
+      wires: [{
+        pts: [[railX[v], y], [outX, y]],
+        group: 0,
+        fromId: 'var_' + v,
+        toId: 'OUT',
+        label: v,
+        labelX: railX[v] + 24,
+        labelY: y - 7
+      }],
+      solderDots: [[railX[v], y]],
+      outLabel: { x: outX + 8, y: y + 4, text: 'F' }
+    };
+  }
+
+  const invGates = net.gates
+    .filter(g => g.isInputInv)
+    .sort((a, b) => VARS.indexOf(a.varName) - VARS.indexOf(b.varName));
+  const termGates = net.gates.filter(g => !g.isInputInv && !g.isCombine);
+  const combGates = net.gates.filter(g => !g.isInputInv && g.isCombine);
+
+  const stageDepth = new Map();
+  function getTermDepth(node) {
+    if (node.op === 'VAR' || node.isInputInv) return 0;
+    if (stageDepth.has(node.id)) return stageDepth.get(node.id);
+    const d = 1 + Math.max(getTermDepth(node.a), getTermDepth(node.b));
+    stageDepth.set(node.id, d);
+    return d;
+  }
+  termGates.forEach(g => getTermDepth(g));
+  const maxTermDepth = termGates.length ? Math.max(...termGates.map(g => stageDepth.get(g.id))) : 0;
+
+  function getCombDepth(node) {
+    if (node.op === 'VAR' || node.isInputInv || !node.isCombine) return 0;
+    if (stageDepth.has(node.id)) return stageDepth.get(node.id);
+    const d = 1 + Math.max(getCombDepth(node.a), getCombDepth(node.b));
+    stageDepth.set(node.id, d);
+    return d;
+  }
+  combGates.forEach(g => getCombDepth(g));
+  const maxCombDepth = combGates.length ? Math.max(...combGates.map(g => stageDepth.get(g.id))) : 0;
+
+  const hasInvCol = invGates.length > 0;
+  const extraI = (extra && extra.i) || 0;   /* extra room before the first gate column */
+  let curX = railsRightX + 38;
+  const invColX = hasInvCol ? curX : null;
+  const compRailX = {};
+  if (hasInvCol) {
+    const maxInvLabel = Math.max(...invGates.map(g => (g.label || '').length), 2);
+    const invLabelSpace = Math.max(46, maxInvLabel * 7.2 + 16);
+    const invOutChannelStart = invColX + GATE_W + invLabelSpace;
+    invGates.forEach((g, idx) => {
+      compRailX[g.varName] = invOutChannelStart + idx * 18;
+    });
+    curX = invOutChannelStart + Math.max(0, invGates.length - 1) * 18 + 38 + extraI;
+  } else {
+    curX += extraI;
+  }
+
+  const termColX = {};
+  for (let d = 1; d <= maxTermDepth; d++) {
+    termColX[d] = curX;
+    const colGates = termGates.filter(g => stageDepth.get(g.id) === d);
+    const maxLen = Math.max(...colGates.map(g => (g.label || '').length), 4);
+    const gap = Math.max(BASE_COL_GAP, Math.ceil(maxLen * 7.2) + 46) + ((extra && extra['t' + d]) || 0);
+    curX += GATE_W + gap;
+  }
+
+  const combColX = {};
+  for (let d = 1; d <= maxCombDepth; d++) {
+    combColX[d] = curX;
+    const colGates = combGates.filter(g => stageDepth.get(g.id) === d);
+    const maxLen = Math.max(...colGates.map(g => (g.label || '').length), 4);
+    const gap = Math.max(BASE_COL_GAP, Math.ceil(maxLen * 7.2) + 46) + ((extra && extra['c' + d]) || 0);
+    curX += GATE_W + gap;
+  }
+
+  const rootLabelLen = (net.root && net.root.label ? net.root.label.length : 4);
+  const lastGateX = maxCombDepth > 0
+    ? combColX[maxCombDepth]
+    : maxTermDepth > 0
+      ? termColX[maxTermDepth]
+      : invColX;
+  const outPinX = lastGateX + GATE_W + Math.max(76, Math.ceil(rootLabelLen * 7.2) + 28);
+
+  let curY = 52;
+  const gatePos = new Map();
+
+  if (net.gates.length === 1 && invGates.length === 1) {
+    const g = invGates[0];
+    gatePos.set(g.id, { x: invColX, y: curY });
+    curY += ROW_STEP;
+  } else {
+    invGates.forEach(g => {
+      gatePos.set(g.id, { x: invColX, y: curY });
+      curY += ROW_STEP - 6;
+    });
+    if (invGates.length > 0) curY += 8;
+  }
+
+  const placed = new Set(gatePos.keys());
+  const leafLaneY = new Map();
+
+  function layoutSubtree(node, parentId, side) {
+    if (node.op === 'VAR' || node.isInputInv || placed.has(node.id)) {
+      const laneY = curY;
+      curY += ROW_STEP;
+      if (parentId) leafLaneY.set(parentId + ':' + side, laneY);
+      return laneY;
+    }
+    if (node.tied) {
+      const ay = layoutSubtree(node.a, node.id, 'a');
+      const x = node.isCombine ? combColX[stageDepth.get(node.id)] : termColX[stageDepth.get(node.id)];
+      gatePos.set(node.id, { x, y: ay });
+      placed.add(node.id);
+      return ay;
+    }
+    const aIsLeaf = node.a.op === 'VAR' || node.a.isInputInv;
+    const bIsLeaf = node.b.op === 'VAR' || node.b.isInputInv;
+    if (aIsLeaf && bIsLeaf && !node.isCombine) {
+      const y = curY;
+      curY += ROW_STEP;
+      const x = termColX[stageDepth.get(node.id)];
+      gatePos.set(node.id, { x, y });
+      placed.add(node.id);
+      return y;
+    }
+    const ay = layoutSubtree(node.a, node.id, 'a');
+    const by = layoutSubtree(node.b, node.id, 'b');
+    const y = Math.round((ay + by) / 2);
+    const x = node.isCombine ? combColX[stageDepth.get(node.id)] : termColX[stageDepth.get(node.id)];
+    gatePos.set(node.id, { x, y });
+    placed.add(node.id);
+    return y;
+  }
+
+  if (!(net.gates.length === 1 && invGates.length === 1)) {
+    layoutSubtree(net.root, null, null);
+  }
+
+  const wires = [];
+  const solderDots = [];
+  const compRails = [];
+  const railMaxY = curY - 12;
+
+  invGates.forEach(g => {
+    const pos = gatePos.get(g.id);
+    const rx = railX[g.varName];
+    wires.push({
+      pts: [[rx, pos.y], [pos.x, pos.y]],
+      group: g.group,
+      fromId: 'var_' + g.varName,
+      toId: g.id
+    });
+    solderDots.push([rx, pos.y]);
+
+    if (net.root.id === g.id) {
+      wires.push({
+        pts: [[pos.x + GATE_W, pos.y], [outPinX, pos.y]],
+        group: g.group,
+        fromId: g.id,
+        toId: 'OUT',
+        label: g.label,
+        labelX: pos.x + GATE_W + 8,
+        labelY: pos.y - 7
+      });
+    } else {
+      const cx = compRailX[g.varName];
+      wires.push({
+        pts: [[pos.x + GATE_W, pos.y], [cx, pos.y]],
+        group: -1,
+        fromId: g.id,
+        toId: 'comp_rail_' + g.varName,
+        label: g.label,
+        labelX: pos.x + GATE_W + 6,
+        labelY: pos.y - 7
+      });
+      compRails.push({ varName: g.varName, x: cx, y1: pos.y, y2: railMaxY });
+      solderDots.push([cx, pos.y]);
+    }
+  });
+
+  /* Vertical routing channels. Target-side channels are packed leftwards from the target column;
+     source-side channels (used when a wire has to detour to a leaf lane) are packed rightwards from the source gate.
+     The column gaps are widened afterwards (see "need" below) so the two groups never meet or run behind a gate. */
+  const gapChannelCount = new Map();
+  function allocChannelX(rightX) {
+    const key = String(rightX);
+    const idx = gapChannelCount.get(key) || 0;
+    gapChannelCount.set(key, idx + 1);
+    return rightX - 12 - idx * 8;
+  }
+  const srcChanCount = new Map();
+  function allocSrcChannelX(srcX) {
+    const key = String(srcX);
+    const idx = srcChanCount.get(key) || 0;
+    srcChanCount.set(key, idx + 1);
+    return srcX + GATE_W + 10 + idx * 8;
+  }
+
+  const otherGates = net.gates.filter(g => !g.isInputInv);
+  otherGates.forEach(g => {
+    const pos = gatePos.get(g.id);
+    const inputs = g.tied
+      ? [{ node: g.a, side: 'a', pinY: pos.y, group: g.group }]
+      : [
+          { node: g.a, side: 'a', pinY: pos.y - 10, group: g.isCombine ? (g.groupA !== undefined && g.groupA >= 0 ? g.groupA : g.a.group) : g.group },
+          { node: g.b, side: 'b', pinY: pos.y + 10, group: g.isCombine ? (g.groupB !== undefined && g.groupB >= 0 ? g.groupB : g.b.group) : g.group }
+        ];
+
+    inputs.forEach(inp => {
+      const src = inp.node;
+      const laneKey = g.id + ':' + inp.side;
+      if (src.op === 'VAR' || src.isInputInv) {
+        const rx = src.op === 'VAR' ? railX[src.name] : compRailX[src.varName];
+        const fromId = src.id;
+        if (leafLaneY.has(laneKey)) {
+          const ly = leafLaneY.get(laneKey);
+          if (ly === inp.pinY) {
+            wires.push({ pts: [[rx, ly], [pos.x, inp.pinY]], group: inp.group, fromId, toId: g.id });
+          } else {
+            const midX = allocChannelX(pos.x);
+            wires.push({ pts: [[rx, ly], [midX, ly], [midX, inp.pinY], [pos.x, inp.pinY]], group: inp.group, fromId, toId: g.id });
+          }
+          solderDots.push([rx, ly]);
+        } else {
+          wires.push({ pts: [[rx, inp.pinY], [pos.x, inp.pinY]], group: inp.group, fromId, toId: g.id });
+          solderDots.push([rx, inp.pinY]);
+        }
+      } else {
+        const srcPos = gatePos.get(src.id);
+        const sx = srcPos.x + GATE_W;
+        const sy = srcPos.y;
+        const wGroup = src.group >= 0 ? src.group : inp.group;
+        if (leafLaneY.has(laneKey) && sy !== leafLaneY.get(laneKey)) {
+          const ly = leafLaneY.get(laneKey);
+          const ch1 = allocSrcChannelX(srcPos.x);
+          const ch2 = allocChannelX(pos.x);
+          wires.push({
+            pts: [[sx, sy], [ch1, sy], [ch1, ly], [ch2, ly], [ch2, inp.pinY], [pos.x, inp.pinY]],
+            group: wGroup,
+            fromId: src.id,
+            toId: g.id
+          });
+        } else if (sy === inp.pinY) {
+          wires.push({
+            pts: [[sx, sy], [pos.x, inp.pinY]],
+            group: wGroup,
+            fromId: src.id,
+            toId: g.id,
+            label: src.label,
+            labelX: sx + 6,
+            labelY: sy - 7
+          });
+        } else {
+          const midX = allocChannelX(pos.x);
+          wires.push({
+            pts: [[sx, sy], [midX, sy], [midX, inp.pinY], [pos.x, inp.pinY]],
+            group: wGroup,
+            fromId: src.id,
+            toId: g.id,
+            label: src.label,
+            labelX: sx + 6,
+            labelY: sy - 7
+          });
+        }
+      }
+    });
+
+    if (net.root.id === g.id) {
+      wires.push({
+        pts: [[pos.x + GATE_W, pos.y], [outPinX, pos.y]],
+        group: g.group,
+        fromId: g.id,
+        toId: 'OUT',
+        label: g.label,
+        labelX: pos.x + GATE_W + 6,
+        labelY: pos.y - 7
+      });
+    }
+  });
+
+  const rootPos = gatePos.get(net.root.id);
+  const result = {
+    width: outPinX + 46,
+    height: railMaxY + 24,
+    rails: VARS.slice(0, n).map(name => ({ name, x: railX[name], y1: 26, y2: railMaxY })),
+    compRails,
+    gatePos,
+    gates: net.gates,
+    wires,
+    solderDots,
+    outLabel: { x: outPinX + 6, y: rootPos.y + 4, text: 'F' }
+  };
+  /* Which columns need a wider gap so that a wire's label fits on its first horizontal run? */
+  const need = {};
+  const byId = new Map(net.gates.map(g => [g.id, g]));
+  wires.forEach(w => {
+    if (!w.label || w.pts.length < 3) return;
+    const g = byId.get(w.fromId);
+    if (!g || g.isInputInv) return;
+    const a = w.pts[0], b = w.pts[1], c = w.pts[2];
+    if (a[1] !== b[1] || b[0] !== c[0]) return;
+    const tw = String(w.label).length * LABEL_CHAR_W;
+    for (let k = 1; k + 1 < w.pts.length; k++) {
+      const p = w.pts[k], q = w.pts[k + 1];
+      if (p[1] === q[1] && Math.abs(p[0] - q[0]) >= tw + 8) return;   /* label can sit on a later run instead */
+    }
+    const short = tw + 14 - Math.abs(b[0] - a[0]);
+    if (short > 0) {
+      const key = (g.isCombine ? 'c' : 't') + stageDepth.get(g.id);
+      need[key] = Math.max(need[key] || 0, short);
+    }
+  });
+  /* Channel room: between two consecutive gate columns there must be space for every source-side channel of the left
+     column plus every target-side channel of the right column (otherwise a wire would run behind a gate). */
+  const colList = [];
+  for (let d = 1; d <= maxTermDepth; d++) colList.push({ key: 't' + d, x: termColX[d] });
+  for (let d = 1; d <= maxCombDepth; d++) colList.push({ key: 'c' + d, x: combColX[d] });
+  for (let i = 0; i + 1 < colList.length; i++) {
+    const A = colList[i], B = colList[i + 1];
+    const c1 = srcChanCount.get(String(A.x)) || 0, c2 = gapChannelCount.get(String(B.x)) || 0;
+    const required = 10 + 8 * c1 + 8 * c2 + 22;
+    const have = B.x - (A.x + GATE_W);
+    if (required > have) need[A.key] = Math.max(need[A.key] || 0, required - have);
+  }
+  if (colList.length) {
+    const first = colList[0];
+    const c2 = gapChannelCount.get(String(first.x)) || 0;
+    const leftEdge = hasInvCol ? Math.max(...Object.values(compRailX)) : railsRightX;
+    const required = 12 + 8 * c2 + 14, have = first.x - leftEdge;
+    if (required > have) need.i = Math.max(need.i || 0, required - have);
+  }
+  result.need = need;
+  return result;
+}
+
+function layoutCircuit(n, net, gateMode) {
+  const extra = {};
+  let lay;
+  for (let pass = 0; pass < 6; pass++) {
+    lay = layoutCircuitOnce(n, net, gateMode, extra);
+    if (!lay.need || !Object.keys(lay.need).length) break;
+    for (const k in lay.need) extra[k] = (extra[k] || 0) + Math.ceil(lay.need[k]);
+  }
+  if (lay.constant === undefined) placeLabels(lay);
+  return lay;
+}
+
+/* ---------- wire-label placement ----------
+   Every label is tried at several spots along its own wire (above / below, left / right / middle of each
+   horizontal run). The first spot that touches no wire, gate, rail or earlier label wins; if none is clean,
+   the spot with the fewest hits is used. */
+const LABEL_CHAR_W = 6.9;   /* 11.5px mono */
+function labelRect(x, y, text) {
+  return { x1: x - 2, x2: x + String(text).length * LABEL_CHAR_W + 2, y1: y - 11.5, y2: y + 4 };
+}
+function placeLabels(lay) {
+  const GW = 60, GH = 17;
+  const obs = [];
+  lay.gatePos.forEach(p => obs.push({ x1: p.x, x2: p.x + GW, y1: p.y - GH, y2: p.y + GH, w: 10 }));
+  lay.rails.forEach(r => obs.push({ x1: r.x - 1, x2: r.x + 1, y1: r.y1, y2: r.y2, w: 4 }));
+  lay.compRails.forEach(r => obs.push({ x1: r.x - 1, x2: r.x + 1, y1: r.y1, y2: r.y2, w: 4 }));
+  if (lay.outLabel) obs.push({ x1: lay.outLabel.x - 2, x2: lay.outLabel.x + 12, y1: lay.outLabel.y - 12, y2: lay.outLabel.y + 4, w: 10 });
+  lay.wires.forEach((w, wi) => {
+    for (let k = 0; k + 1 < w.pts.length; k++) {
+      const a = w.pts[k], b = w.pts[k + 1];
+      obs.push({ x1: Math.min(a[0], b[0]) - 1.5, x2: Math.max(a[0], b[0]) + 1.5,
+                 y1: Math.min(a[1], b[1]) - 1.5, y2: Math.max(a[1], b[1]) + 1.5, w: 6, wi, k });
+    }
+  });
+  const hit = (r, o, wi, k) => r.x1 < o.x2 && r.x2 > o.x1 && r.y1 < o.y2 && r.y2 > o.y1 && !(o.wi === wi && o.k === k);
+
+  const labelled = [];
+  lay.wires.forEach((w, wi) => { if (w.label) labelled.push(wi); });
+  labelled.sort((a, b) => String(lay.wires[b].label).length - String(lay.wires[a].label).length);
+
+  labelled.forEach(wi => {
+    const w = lay.wires[wi], text = String(w.label);
+    const tw = text.length * LABEL_CHAR_W;
+    const score = (r, k, list) => { let sc = 0; for (const o of list) if (hit(r, o, wi, k)) sc += o.w; return sc; };
+    let best = null;
+    const consider = (x, y, k, sc, pen) => {
+      sc += pen * 0.01;
+      if (!best || sc < best.score) best = { x, y, score: sc, r: labelRect(x, y, text) };
+    };
+    /* 1. the default spot (just above the wire, right after the source gate) */
+    {
+      const r = labelRect(w.labelX, w.labelY, text);
+      consider(w.labelX, w.labelY, -1, score(r, -1, obs), 0);
+    }
+    /* 2. slide along every horizontal run of this wire, above first, then below, then further out */
+    const runs = [];
+    for (let k = 0; k + 1 < w.pts.length; k++) {
+      const a = w.pts[k], b = w.pts[k + 1];
+      if (a[1] === b[1] && Math.abs(a[0] - b[0]) >= tw + 8) runs.push({ k, x1: Math.min(a[0], b[0]), x2: Math.max(a[0], b[0]), y: a[1] });
+    }
+    const DYS = [-7, 15, -19, 27, -31, 39];
+    for (let di = 0; di < DYS.length && (!best || best.score >= 0.5); di++) {
+      for (const run of runs) {
+        const y = run.y + DYS[di];
+        const band = obs.filter(o => o.y1 < y + 4 && o.y2 > y - 11.5 && o.x1 < run.x2 + tw && o.x2 > run.x1 - tw);
+        const xs = [run.x1 + 6, run.x2 - tw - 6, (run.x1 + run.x2 - tw) / 2];
+        for (let x = run.x1 + 6; x <= run.x2 - tw - 6; x += 6) xs.push(x);
+        for (let xi = 0; xi < xs.length; xi++) {
+          const x = xs[xi];
+          if (x < run.x1 + 2 || x + tw > run.x2 - 2) continue;
+          const sc = score(labelRect(x, y, text), run.k, band);
+          consider(x, y, run.k, sc, 1 + di * 3);
+          if (sc === 0) break;
+        }
+        if (best && best.score < 0.5) break;
+      }
+    }
+    w.labelX = best.x; w.labelY = best.y;
+    w.labelClash = best.score >= 0.5;
+    obs.push({ x1: best.r.x1, x2: best.r.x2, y1: best.r.y1, y2: best.r.y2, w: 8 });
+  });
+}
+/* ---------- end label placement ---------- */
+
+function renderGateSVG(g, pos) {
+  const gx = pos.x, cy = pos.y;
+  const strokeColor = g.group >= 0 ? 'var(--g' + (g.group % 8) + ')' : 'var(--ink)';
+  let s = '<g class="gate" data-op="' + g.op + '">';
+
+  if (g.op === 'NOT') {
+    s += '<line x1="' + gx + '" y1="' + cy + '" x2="' + (gx + 12) + '" y2="' + cy + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    s += '<polygon class="gate-body" points="' + (gx + 12) + ',' + (cy - 14) + ' ' + (gx + 12) + ',' + (cy + 14) + ' ' + (gx + 46) + ',' + cy + '" stroke="' + strokeColor + '"/>';
+    s += '<circle class="gate-body" cx="' + (gx + 51) + '" cy="' + cy + '" r="4.5" stroke="' + strokeColor + '"/>';
+    s += '<line x1="' + (gx + 55.5) + '" y1="' + cy + '" x2="' + (gx + 60) + '" y2="' + cy + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+  } else if (g.op === 'AND' || g.op === 'NAND') {
+    if (g.tied) {
+      s += '<line x1="' + gx + '" y1="' + (cy - 10) + '" x2="' + gx + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      s += '<line x1="' + gx + '" y1="' + (cy - 10) + '" x2="' + (gx + 10) + '" y2="' + (cy - 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      s += '<line x1="' + gx + '" y1="' + (cy + 10) + '" x2="' + (gx + 10) + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      s += '<circle cx="' + gx + '" cy="' + cy + '" r="2.8" fill="' + strokeColor + '"/>';
+    } else {
+      if (g.bubbleA) {
+        s += '<circle class="gate-body" cx="' + (gx + 5) + '" cy="' + (cy - 10) + '" r="4" stroke="' + strokeColor + '"/>';
+      } else {
+        s += '<line x1="' + gx + '" y1="' + (cy - 10) + '" x2="' + (gx + 10) + '" y2="' + (cy - 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      }
+      if (g.bubbleB) {
+        s += '<circle class="gate-body" cx="' + (gx + 5) + '" cy="' + (cy + 10) + '" r="4" stroke="' + strokeColor + '"/>';
+      } else {
+        s += '<line x1="' + gx + '" y1="' + (cy + 10) + '" x2="' + (gx + 10) + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      }
+    }
+    const bodyRight = g.op === 'NAND' ? gx + 30 : gx + 33;
+    s += '<path class="gate-body" d="M ' + (gx + 10) + ' ' + (cy - 17) + ' L ' + bodyRight + ' ' + (cy - 17) + ' A 17 17 0 0 1 ' + bodyRight + ' ' + (cy + 17) + ' L ' + (gx + 10) + ' ' + (cy + 17) + ' Z" stroke="' + strokeColor + '"/>';
+    if (g.op === 'NAND') {
+      s += '<circle class="gate-body" cx="' + (gx + 52) + '" cy="' + cy + '" r="4.5" stroke="' + strokeColor + '"/>';
+      s += '<line x1="' + (gx + 56.5) + '" y1="' + cy + '" x2="' + (gx + 60) + '" y2="' + cy + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    } else {
+      s += '<line x1="' + (gx + 50) + '" y1="' + cy + '" x2="' + (gx + 60) + '" y2="' + cy + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    }
+  } else if (g.op === 'OR' || g.op === 'NOR') {
+    const isNor = g.op === 'NOR';
+    const tip = isNor ? 47 : 52;                       /* NOR body is shortened to make room for the output bubble */
+    const ctl = isNor ? 33 : 35;
+    if (g.tied) {
+      s += '<line x1="' + gx + '" y1="' + (cy - 10) + '" x2="' + gx + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      s += '<line x1="' + gx + '" y1="' + (cy - 10) + '" x2="' + (gx + 14) + '" y2="' + (cy - 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      s += '<line x1="' + gx + '" y1="' + (cy + 10) + '" x2="' + (gx + 14) + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+      s += '<circle cx="' + gx + '" cy="' + cy + '" r="2.8" fill="' + strokeColor + '"/>';
+    } else if (g.bubbleA) {
+      s += '<circle class="gate-body" cx="' + (gx + 5) + '" cy="' + (cy - 10) + '" r="4" stroke="' + strokeColor + '"/>';
+      s += '<line x1="' + (gx + 9) + '" y1="' + (cy - 10) + '" x2="' + (gx + 14) + '" y2="' + (cy - 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    } else {
+      s += '<line x1="' + gx + '" y1="' + (cy - 10) + '" x2="' + (gx + 14) + '" y2="' + (cy - 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    }
+    if (g.tied) {
+      /* tied input: both pins already drawn above */
+    } else if (g.bubbleB) {
+      s += '<circle class="gate-body" cx="' + (gx + 5) + '" cy="' + (cy + 10) + '" r="4" stroke="' + strokeColor + '"/>';
+      s += '<line x1="' + (gx + 9) + '" y1="' + (cy + 10) + '" x2="' + (gx + 14) + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    } else {
+      s += '<line x1="' + gx + '" y1="' + (cy + 10) + '" x2="' + (gx + 14) + '" y2="' + (cy + 10) + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    }
+    s += '<path class="gate-body" d="M ' + (gx + 10) + ' ' + (cy - 17) + ' Q ' + (gx + 21) + ' ' + cy + ' ' + (gx + 10) + ' ' + (cy + 17) + ' Q ' + (gx + ctl) + ' ' + (cy + 17) + ' ' + (gx + tip) + ' ' + cy + ' Q ' + (gx + ctl) + ' ' + (cy - 17) + ' ' + (gx + 10) + ' ' + (cy - 17) + ' Z" stroke="' + strokeColor + '"/>';
+    if (isNor) {
+      s += '<circle class="gate-body" cx="' + (gx + 51.5) + '" cy="' + cy + '" r="4.5" stroke="' + strokeColor + '"/>';
+      s += '<line x1="' + (gx + 56) + '" y1="' + cy + '" x2="' + (gx + 60) + '" y2="' + cy + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    } else {
+      s += '<line x1="' + (gx + 52) + '" y1="' + cy + '" x2="' + (gx + 60) + '" y2="' + cy + '" stroke="' + strokeColor + '" stroke-width="2.2"/>';
+    }
+  }
+  s += '</g>';
+  return s;
+}
+/* ---------- end circuit builder ---------- */
+
+if (typeof document !== 'undefined') (function () {
+  const GRAY = [0, 1, 3, 2];
+  const state = {
+    n: 4, mode: 'sop',
+    showG: false, showA: false, showT: false, showF: false, showC: false,
+    gateMode: 'basic', invMode: 'not', fit: true,
+    alt: 0, focus: -1, cells: []
+  };
+
+  function example(n) {
+    const c = new Array(1 << n).fill(0);
+    if (n === 4) { [0, 2, 5, 7, 8, 10, 13].forEach(m => c[m] = 1); c[15] = 'x'; }
+    else if (n === 3) { [1, 3, 4, 5].forEach(m => c[m] = 1); c[7] = 'x'; }
+    else { c[1] = 1; c[3] = 1; }
+    return c;
+  }
+  state.cells = example(4);
+
+  function layout(n) {
+    const rowBits = n === 4 ? 2 : 1, colBits = n - rowBits;
+    return {
+      rowBits, colBits,
+      rowOrder: rowBits === 2 ? GRAY : [0, 1],
+      colOrder: colBits === 2 ? GRAY : [0, 1]
+    };
+  }
+  const bin = (v, w) => v.toString(2).padStart(w, '0');
+  const el = id => document.getElementById(id);
+
+  function segs(positions, S) {
+    const set = new Set(positions);
+    const sorted = [...set].sort((a, b) => a - b);
+    if (sorted[sorted.length - 1] - sorted[0] === set.size - 1)
+      return [{ a: sorted[0], b: sorted[sorted.length - 1], openA: false, openB: false }];
+    let e = 0; while (set.has(e + 1)) e++;
+    let s = S - 1; while (set.has(s - 1)) s--;
+    return [{ a: 0, b: e, openA: true, openB: false }, { a: s, b: S - 1, openA: false, openB: true }];
+  }
+
+  function litHTML(l) { return l.bar ? l.name + '′' : l.name; }
+  function termHTML(p) {
+    const ls = literals(state.n, p, state.mode);
+    if (state.mode === 'sop') return VJ(ls.map(litHTML));
+    const s = ls.map(litHTML).join(' + ');
+    return ls.length > 1 ? '(' + s + ')' : s;
+  }
+
+  function altControlsHTML(nSol, prefix) {
+    const pid = prefix === 'A' ? 'id="prevA"' : 'id="prev' + prefix + '"';
+    const nid = prefix === 'A' ? 'id="nextA"' : 'id="next' + prefix + '"';
+    return '<div class="alts"><button type="button" class="act" ' + pid + ' data-alt-dir="prev">◀ Previous</button>' +
+      '<span><b>Answer ' + (state.alt + 1) + ' of ' + nSol + '</b></span>' +
+      '<button type="button" class="act" ' + nid + ' data-alt-dir="next">Next ▶</button></div>' +
+      '<p class="note altnote">This map has ' + nSol + ' correct answers of the same size. Any one of them is right.</p>';
+  }
+
+  function buildMap() {
+    const L = layout(state.n), R = L.rowOrder.length, C = L.colOrder.length;
+    el('kmap').style.maxWidth = (C * 5.6 + 3.3) + 'rem';
+    el('corner').innerHTML = '<b>' + VJ(VARS.slice(0, L.rowBits)) + '</b>&nbsp;\\&nbsp;<b>' + VJ(VARS.slice(L.rowBits, state.n)) + '</b>';
+    el('colheads').style.gridTemplateColumns = 'repeat(' + C + ', 1fr)';
+    el('colheads').innerHTML = L.colOrder.map(v => '<div>' + bin(v, L.colBits) + '</div>').join('');
+    el('rowheads').style.gridTemplateRows = 'repeat(' + R + ', 1fr)';
+    el('rowheads').innerHTML = L.rowOrder.map(v => '<div>' + bin(v, L.rowBits) + '</div>').join('');
+    const cells = el('cells');
+    cells.style.gridTemplateColumns = 'repeat(' + C + ', 1fr)';
+    cells.innerHTML = '';
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const m = (L.rowOrder[r] << L.colBits) | L.colOrder[c];
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'cell'; b.id = 'cell' + m; b.dataset.m = m;
+      b.style.setProperty('--d', ((r + c) * 45) + 'ms');
+      b.innerHTML = '<small>' + m + '</small><span></span>';
+      b.addEventListener('click', () => {
+        const v = state.cells[m];
+        state.cells[m] = v === 'b' ? (state.mode === 'sop' ? 1 : 0) : v === 0 ? 1 : v === 1 ? 'x' : 0;
+        hide();
+        b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+        render();
+      });
+      cells.appendChild(b);
+    }
+    const ov = document.createElement('div');
+    ov.className = 'overlay'; ov.id = 'overlay';
+    cells.appendChild(ov);
+  }
+
+  function renderTruthTable(hasBlank) {
+    const tp = el('truthPanel');
+    if (!state.showT) {
+      tp.innerHTML = '<h2 class="panel-title">Truth table</h2><p class="hidden-msg">Tick <b>Show truth table</b> to see all ' + (1 << state.n) + ' rows.</p>';
+      return;
+    }
+    if (hasBlank) {
+      tp.innerHTML = '<h2 class="panel-title">Truth table</h2><p class="hidden-msg">Fill all blank cells to see this</p>';
+      return;
+    }
+    const n = state.n;
+    const varHeaders = VARS.slice(0, n).map(v => '<th scope="col">' + v + '</th>').join('');
+    let rows = '';
+    for (let m = 0; m < (1 << n); m++) {
+      const v = state.cells[m];
+      const fv = v === 'x' ? 'X' : v;
+      const bitCells = bin(m, n).split('').map(b => '<td>' + b + '</td>').join('');
+      rows += '<tr><td class="tt-m">' + m + '</td>' + bitCells + '<td class="tt-f" data-v="' + v + '">' + fv + '</td></tr>';
+    }
+    tp.innerHTML = '<h2 class="panel-title">Truth table</h2>' +
+      '<div class="tt-wrap"><table class="tt"><thead><tr><th scope="col">m</th>' + varHeaders + '<th scope="col">F</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function renderFormsPanel(hasBlank) {
+    const fp = el('formsPanel');
+    if (!state.showF) {
+      fp.innerHTML = '<h2 class="panel-title">Boolean forms</h2><p class="hidden-msg">Tick <b>Show forms</b> to compare canonical and minimised SOP &amp; POS forms.</p>';
+      return;
+    }
+    if (hasBlank) {
+      fp.innerHTML = '<h2 class="panel-title">Boolean forms</h2><p class="hidden-msg">Fill all blank cells to see this</p>';
+      return;
+    }
+    const n = state.n;
+    const effCells = eff();
+    const vars = VARS.slice(0, n).join(',');
+    const resSop = solve(n, effCells, 'sop');
+    const resPos = solve(n, effCells, 'pos');
+    const activeRes = state.mode === 'sop' ? resSop : resPos;
+    const nSol = activeRes.solutions.length;
+
+    /* Canonical SOP expanded */
+    const sopMinterms = resSop.req.map(m => {
+      return VJ(bin(m, n).split('').map((b, i) => b === '1' ? VARS[i] : VARS[i] + '′'));
+    });
+    const canonSopIdx = 'F(' + vars + ') = Σm(' + (resSop.req.join(',') || '–') + ')' +
+      (resSop.dc.length ? ' + d(' + resSop.dc.join(',') + ')' : '');
+    const canonSopExp = 'F = ' + (sopMinterms.length ? sopMinterms.join(' + ') : '0');
+
+    /* Canonical POS expanded */
+    const posMaxterms = resPos.req.map(m => {
+      return '(' + bin(m, n).split('').map((b, i) => b === '0' ? VARS[i] : VARS[i] + '′').join('+') + ')';
+    });
+    const canonPosIdx = 'F(' + vars + ') = ΠM(' + (resPos.req.join(',') || '–') + ')' +
+      (resPos.dc.length ? ' · d(' + resPos.dc.join(',') + ')' : '');
+    const canonPosExp = 'F = ' + (posMaxterms.length ? posMaxterms.join('') : '1');
+
+    /* Standard (minimised) SOP & POS */
+    const sopAlt = state.mode === 'sop' ? (state.alt % resSop.solutions.length) : 0;
+    const posAlt = state.mode === 'pos' ? (state.alt % resPos.solutions.length) : 0;
+
+    let stdSopHTML = 'F = ';
+    if (resSop.constant !== null) {
+      stdSopHTML += resSop.constant;
+    } else {
+      stdSopHTML += resSop.solutions[sopAlt].map((p, i) => {
+        const t = formatTermForMode(n, p, 'sop');
+        return state.mode === 'sop'
+          ? '<span class="f-term" style="--c:var(--g' + (i % 8) + ')">' + t + '</span>'
+          : t;
+      }).join(' + ');
+    }
+
+    let stdPosHTML = 'F = ';
+    if (resPos.constant !== null) {
+      stdPosHTML += resPos.constant;
+    } else {
+      stdPosHTML += resPos.solutions[posAlt].map((p, i) => {
+        const t = formatTermForMode(n, p, 'pos');
+        return state.mode === 'pos'
+          ? '<span class="f-term" style="--c:var(--g' + (i % 8) + ')">' + t + '</span>'
+          : t;
+      }).join('');
+    }
+
+    let h = '<h2 class="panel-title">Boolean forms</h2>';
+    if (nSol > 1) {
+      h += altControlsHTML(nSol, 'F');
+    }
+    h += '<div class="forms-grid">' +
+      '<div class="form-block"><h3>Canonical SOP</h3><p class="f-idx">' + canonSopIdx + '</p><p class="f-exp f-canon">' + canonSopExp + '</p></div>' +
+      '<div class="form-block"><h3>Canonical POS</h3><p class="f-idx">' + canonPosIdx + '</p><p class="f-exp f-canon">' + canonPosExp + '</p></div>' +
+      '<div class="form-block"><h3>Standard (minimised) SOP</h3><p class="f-exp">' + stdSopHTML + '</p></div>' +
+      '<div class="form-block"><h3>Standard (minimised) POS</h3><p class="f-exp">' + stdPosHTML + '</p></div>' +
+      '</div>';
+    fp.innerHTML = h;
+  }
+
+  function renderCircuitPanel(hasBlank) {
+    const cp = el('circuitPanel');
+    const effCells = eff();
+    let net = null, buildErr = null;
+    try {
+      net = buildCircuitNetlist(state.n, effCells, state.mode, state.alt, state.gateMode, state.invMode);
+    } catch (err) {
+      buildErr = err;
+    }
+
+    if (!state.showC) {
+      cp.innerHTML = '<h2 class="panel-title">Logic circuit</h2><p class="hidden-msg">Tick <b>Show circuit</b> to view the gate-level schematic.</p>';
+      return;
+    }
+    if (hasBlank) {
+      cp.innerHTML = '<h2 class="panel-title">Logic circuit</h2><p class="hidden-msg">Fill all blank cells to see this</p>';
+      return;
+    }
+
+    const gm = state.gateMode;
+    if (buildErr || !net || (net.verify && !net.verify.ok)) {
+      const why = buildErr
+        ? buildErr.message
+        : 'the circuit gives F = ' + net.verify.actual + ' for minterm ' + net.verify.m + ', but the truth table needs ' + net.verify.expected;
+      cp.innerHTML = '<h2 class="panel-title">Logic circuit</h2>' +
+        '<p class="hidden-msg circuit-error" role="alert">Error: could not build a ' +
+        (gm === 'nand' ? 'NAND-only' : gm === 'nor' ? 'NOR-only' : 'basic-gate') + ' circuit for this function (' + why + ').</p>';
+      return;
+    }
+
+    const nSol = net.res.solutions.length;
+    const isNand = gm === 'nand', isNor = gm === 'nor', isUniv = isNand || isNor;
+    const uName = isNor ? 'NOR' : 'NAND';
+    const noNorMsg = why => isNor
+      ? '<p class="hidden-msg circuit-error" role="alert">Error: this circuit contains no NOR gate (' + why + ').</p>'
+      : '';
+
+    let h = '<h2 class="panel-title">Logic circuit (' + (state.mode === 'sop' ? 'SOP → AND–OR' : 'POS → OR–AND') + ')</h2>';
+    if (nSol > 1) {
+      h += altControlsHTML(nSol, 'C');
+    }
+    h += '<div class="circuit-bar">' +
+      '<fieldset><legend>Gates</legend><div class="seg">' +
+      '<label><input type="radio" name="gmode" id="gmBasic" value="basic"' + (!isUniv ? ' checked' : '') + '><span>Basic</span></label>' +
+      '<label><input type="radio" name="gmode" id="gmNand" value="nand"' + (isNand ? ' checked' : '') + '><span>NAND only</span></label>' +
+      '<label><input type="radio" name="gmode" id="gmNor" value="nor"' + (isNor ? ' checked' : '') + '><span>NOR only</span></label>' +
+      '</div></fieldset>' +
+      '<fieldset><legend>Inverters</legend><div class="seg">' +
+      '<label><input type="radio" name="imode" id="imNot" value="not"' + (state.invMode === 'not' ? ' checked' : '') + (isUniv ? ' disabled' : '') + '><span>NOT gates</span></label>' +
+      '<label><input type="radio" name="imode" id="imBubbles" value="bubbles"' + (state.invMode === 'bubbles' ? ' checked' : '') + (isUniv ? ' disabled' : '') + '><span>Bubbles</span></label>' +
+      '</div></fieldset>' +
+      '<fieldset><legend>View</legend><div class="seg">' +
+      '<label><input type="radio" name="vmode" id="vmFit" value="fit"' + (state.fit ? ' checked' : '') + '><span>Fit to box</span></label>' +
+      '<label><input type="radio" name="vmode" id="vmFull" value="full"' + (!state.fit ? ' checked' : '') + '><span>Actual size</span></label>' +
+      '</div></fieldset>' +
+      '</div>';
+
+    if (net.constant !== null) {
+      h += '<p class="hidden-msg">F = ' + net.constant + ', no gates needed</p>';
+      h += '<p class="gate-count">Gate count: 0 gates (constant F = ' + net.constant + ')</p>';
+      h += noNorMsg('F = ' + net.constant + ' is a constant, so F is simply tied to logic ' + net.constant);
+      cp.innerHTML = h;
+      return;
+    }
+
+    const lay = layoutCircuit(state.n, net, state.gateMode);
+    const exprTitle = formatExprFromSolve(state.n, net.res, state.mode, state.alt);
+
+    let svg = '<div class="circuit-scroll"><svg class="circuit-svg" role="img" viewBox="0 0 ' + lay.width + ' ' + lay.height + '" width="' + lay.width + '" height="' + lay.height + '" data-w="' + lay.width + '" data-h="' + lay.height + '">' +
+      '<title>Logic circuit diagram for F = ' + exprTitle + ' (' + (isNand ? 'NAND-only' : isNor ? 'NOR-only' : 'Basic gates') + ')</title>';
+
+    /* Input variable rails */
+    lay.rails.forEach(r => {
+      svg += '<text class="rail-label" x="' + r.x + '" y="18">' + r.name + '</text>';
+      svg += '<line class="rail" x1="' + r.x + '" y1="' + r.y1 + '" x2="' + r.x + '" y2="' + r.y2 + '"/>';
+    });
+
+    /* Shared inverter complement rails */
+    lay.compRails.forEach(cr => {
+      svg += '<line class="comp-rail" x1="' + cr.x + '" y1="' + cr.y1 + '" x2="' + cr.x + '" y2="' + cr.y2 + '"/>';
+    });
+
+    /* Orthogonal wires */
+    lay.wires.forEach(w => {
+      const color = w.group >= 0 ? 'var(--g' + (w.group % 8) + ')' : 'var(--ink)';
+      const d = w.pts.map((pt, idx) => (idx === 0 ? 'M ' : 'L ') + pt[0] + ' ' + pt[1]).join(' ');
+      svg += '<path class="wire" d="' + d + '" stroke="' + color + '"/>';
+    });
+
+    /* Solder dots on rail taps */
+    lay.solderDots.forEach(pt => {
+      svg += '<circle class="solder" cx="' + pt[0] + '" cy="' + pt[1] + '" r="2.8"/>';
+    });
+
+    /* Logic gates */
+    lay.gates.forEach(g => {
+      svg += renderGateSVG(g, lay.gatePos.get(g.id));
+    });
+
+    /* Wire expression labels (with halo above wire) */
+    lay.wires.forEach(w => {
+      if (!w.label) return;
+      const color = w.group >= 0 ? 'var(--g' + (w.group % 8) + ')' : 'var(--ink)';
+      svg += '<text class="wire-label" x="' + w.labelX + '" y="' + w.labelY + '" fill="' + color + '">' + w.label + '</text>';
+    });
+
+    /* Output F label */
+    if (lay.outLabel) {
+      svg += '<text class="out-label" x="' + lay.outLabel.x + '" y="' + lay.outLabel.y + '">' + lay.outLabel.text + '</text>';
+    }
+
+    svg += '</svg></div><p class="circuit-note" id="circuitNote"></p>';
+    h += svg;
+
+    /* Gate count summary line */
+    if (net.singleWire) {
+      h += '<p class="gate-count">Gate count: 0 gates (single-literal wire F = ' + net.root.name + ')</p>';
+      h += noNorMsg('F = ' + net.root.name + ' is a plain wire');
+    } else if (isUniv) {
+      const nTied = net.gates.filter(g => g.tied).length;
+      const nTwoIn = net.gates.length - nTied;
+      h += '<p class="gate-count">Gate count: ' + net.gates.length + ' ' + uName + ' gate' + (net.gates.length === 1 ? '' : 's') +
+        ' (' + nTied + ' tied-input ' + uName + ' inverter' + (nTied === 1 ? '' : 's') + ', ' + nTwoIn + ' 2-input ' + uName + ')</p>';
+    } else {
+      const nNot = net.gates.filter(g => g.op === 'NOT').length;
+      const nAnd = net.gates.filter(g => g.op === 'AND').length;
+      const nOr = net.gates.filter(g => g.op === 'OR').length;
+      const parts = [];
+      if (nNot) parts.push(nNot + ' NOT');
+      if (nAnd) parts.push(nAnd + ' AND');
+      if (nOr) parts.push(nOr + ' OR');
+      const nBubbles = net.gates.reduce((acc, g) => acc + (g.bubbleA ? 1 : 0) + (g.bubbleB ? 1 : 0), 0);
+      if (nBubbles) parts.push(nBubbles + ' input bubble' + (nBubbles === 1 ? '' : 's'));
+      h += '<p class="gate-count">Gate count: ' + net.gates.length + ' gate' + (net.gates.length === 1 ? '' : 's') +
+        ' (' + (parts.join(', ') || '0') + ')</p>';
+    }
+
+    cp.innerHTML = h;
+    fitCircuit();
+  }
+
+  /* Box sizing: grow the panel when the drawing is wider than a normal panel (limit: 95% of the window or 100rem),
+     then shrink the drawing to fit (limit: 70% of actual size). Beyond the limits the box scrolls. */
+  const MIN_SCALE = 0.7;
+  function fitCircuit() {
+    const cp = el('circuitPanel'), sc = cp.querySelector('.circuit-scroll');
+    const svg = sc && sc.querySelector('svg');
+    if (!svg) { cp.classList.remove('wide'); return; }
+    const W = +svg.dataset.w, H = +svg.dataset.h;
+    const mainEl = document.querySelector('main'), mcs = getComputedStyle(mainEl), pcs = getComputedStyle(cp);
+    const normalInner = mainEl.clientWidth - parseFloat(mcs.paddingLeft) - parseFloat(mcs.paddingRight)
+      - parseFloat(pcs.paddingLeft) - parseFloat(pcs.paddingRight) - 2 - 18;
+    cp.classList.toggle('wide', W > normalInner);
+    function apply() {
+      const avail = sc.clientWidth - 16;
+      let k = state.fit ? Math.min(1, avail / W) : 1;
+      if (state.fit) k = Math.max(k, MIN_SCALE);
+      svg.setAttribute('width', Math.round(W * k));
+      svg.setAttribute('height', Math.round(H * k));
+      return k;
+    }
+    let k = apply();
+    if (sc.scrollHeight > sc.clientHeight + 1) k = apply();   /* a vertical scrollbar took some width */
+    const note = el('circuitNote');
+    if (note) {
+      const pct = Math.round(k * 100);
+      note.textContent = k < 0.995
+        ? 'Shown at ' + pct + '% so it fits the box.' + (svg.getAttribute('width') > sc.clientWidth - 16 ? ' Scroll sideways to see the rest, or tick Actual size for full detail.' : '')
+        : (sc.scrollWidth > sc.clientWidth + 1 || sc.scrollHeight > sc.clientHeight + 1 ? 'Actual size. Scroll the box to see the rest.' : '');
+    }
+  }
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.showC) fitCircuit(); }, 120); });
+
+  function render() {
+    const n = state.n, L = layout(n), R = L.rowOrder.length, C = L.colOrder.length;
+    state.cells.forEach((v, m) => {
+      const b = el('cell' + m);
+      b.dataset.v = v;
+      b.querySelector('span').textContent = v === 'x' ? 'X' : v === 'b' ? '' : v;
+      const bits = bin(m, n).split('').map((d, i) => VARS[i] + '=' + d).join(' ');
+      b.setAttribute('aria-label', 'Cell ' + m + ', ' + bits + ', value ' + (v === 'x' ? "don't care" : v === 'b' ? 'blank' : v) + '. Tap to change.');
+    });
+
+    const hasBlank = state.cells.includes('b');
+    const res = solve(n, eff(), state.mode);
+    const nSol = res.solutions.length;
+    if (state.alt >= nSol) state.alt = 0;
+    const terms = res.solutions[state.alt];
+    const ov = el('overlay');
+    ov.innerHTML = '';
+    ov.classList.toggle('focused', state.focus >= 0);
+    const ans = el('answer');
+
+    if (state.showG) terms.forEach((p, i) => {
+      const ms = groupCells(n, p);
+      const rows = ms.map(m => L.rowOrder.indexOf(m >> L.colBits));
+      const cols = ms.map(m => L.colOrder.indexOf(m & ((1 << L.colBits) - 1)));
+      const g = 4 + (i % 3) * 4;
+      for (const rs of segs(rows, R)) for (const cs of segs(cols, C)) {
+        const d = document.createElement('div');
+        d.className = 'grp' + (state.focus === i ? ' on' : '');
+        d.style.setProperty('--c', 'var(--g' + (i % 8) + ')');
+        d.style.left = cs.openA ? '-8px' : 'calc(' + (cs.a / C * 100) + '% + ' + g + 'px)';
+        d.style.right = cs.openB ? '-8px' : 'calc(' + ((C - 1 - cs.b) / C * 100) + '% + ' + g + 'px)';
+        d.style.top = rs.openA ? '-8px' : 'calc(' + (rs.a / R * 100) + '% + ' + g + 'px)';
+        d.style.bottom = rs.openB ? '-8px' : 'calc(' + ((R - 1 - rs.b) / R * 100) + '% + ' + g + 'px)';
+        if (cs.openA) { d.style.borderLeft = '0'; d.style.borderTopLeftRadius = d.style.borderBottomLeftRadius = '0'; }
+        if (cs.openB) { d.style.borderRight = '0'; d.style.borderTopRightRadius = d.style.borderBottomRightRadius = '0'; }
+        if (rs.openA) { d.style.borderTop = '0'; d.style.borderTopLeftRadius = d.style.borderTopRightRadius = '0'; }
+        if (rs.openB) { d.style.borderBottom = '0'; d.style.borderBottomLeftRadius = d.style.borderBottomRightRadius = '0'; }
+        ov.appendChild(d);
+      }
+    });
+
+    const sop = state.mode === 'sop';
+    const tap = state.showG ? 'Tap a term to see only its group. ' : '';
+    const vars = VARS.slice(0, n).join(',');
+    let h = '<p class="canon">F(' + vars + ') = ' + (sop ? 'Σm' : 'ΠM') + '(' + (res.req.join(',') || '–') + ')' +
+      (res.dc.length ? (sop ? ' + ' : ' · ') + 'd(' + res.dc.join(',') + ')' : '') + '</p>';
+    if (nSol > 1 && (state.showG || state.showA)) {
+      h += altControlsHTML(nSol, 'A');
+    }
+    if (!state.showA) {
+      h += '<p class="hidden-msg">' + (state.showG
+        ? 'These are the groups. Now write the term for each group, then tick <b>Show answer</b> to check.'
+        : 'Step 1: make the groups on paper. Tick <b>Show groups</b> to check them.<br>Step 2: write the term for each group. Tick <b>Show answer</b> to check.') + '</p>';
+      ans.innerHTML = h;
+    } else {
+      h += '<h2>Simplified ' + (sop ? 'SOP (sum of products)' : 'POS (product of sums)') + '</h2><div class="expr"><span>F =</span>';
+      if (res.constant !== null) {
+        h += '<span>' + res.constant + '</span>';
+      } else {
+        h += terms.map((p, i) =>
+          (i && sop ? '<span>+</span>' : '') +
+          '<button type="button" class="term' + (state.focus === i ? ' on' : '') + '" data-i="' + i + '" style="--c:var(--g' + (i % 8) + ')" aria-pressed="' + (state.focus === i) + '">' + termHTML(p) + '</button>'
+        ).join('');
+      }
+      h += '</div>';
+
+      if (res.constant !== null && !terms.length) {
+        h += '<p class="note">' + (sop ? 'There is no 1 on the map, so there is nothing to group.' : 'There is no 0 on the map, so there is nothing to group.') + '</p>';
+      } else {
+        h += '<ul class="why">' + terms.map((p, i) => {
+          const ms = groupCells(n, p), ls = literals(n, p, state.mode);
+          const dropped = VARS.slice(0, n).filter(v => !ls.some(l => l.name === v));
+          let t = '<b>Group of ' + ms.length + '</b> <span class="m">(cells ' + ms.join(', ') + ')</span>. ';
+          if (!ls.length) t += 'Every variable changes, so all of them drop out and F = ' + res.constant + '.';
+          else {
+            if (dropped.length) t += dropped.join(', ') + (dropped.length > 1 ? ' change, so they drop out. ' : ' changes, so it drops out. ');
+            t += ls.map(l => l.name + ' = ' + l.v).join(', ') + (ls.length > 1 ? ' stay' : ' stays') + ' the same → <span class="m"><b>' + termHTML(p) + '</b></span>';
+          }
+          return '<li style="--c:var(--g' + (i % 8) + ')"><i></i><span>' + t + '</span></li>';
+        }).join('') + '</ul>';
+        if (res.constant === null) {
+          h += '<p class="note">' + (sop
+            ? tap + 'A variable that stays 0 gets a ′ (complement); a variable that stays 1 is written plain.'
+            : tap + 'In POS it is the opposite of SOP: a variable that stays 0 is written plain; a variable that stays 1 gets a ′ (complement).') +
+            '</p>';
+        }
+      }
+      ans.innerHTML = h;
+      if (state.showG) ans.querySelectorAll('.term').forEach(b => b.addEventListener('click', () => {
+        const i = +b.dataset.i;
+        state.focus = state.focus === i ? -1 : i;
+        render();
+      }));
+    }
+
+    renderTruthTable(hasBlank);
+    renderFormsPanel(hasBlank);
+    renderCircuitPanel(hasBlank);
+    renderEq(hasBlank);
+  }
+
+  function renderEq(hasBlank) {
+    const n = state.n, vs = VARS.slice(0, n).join(',');
+    const run = md => solve(n, state.cells.map(v => v === 'b' ? (md === 'sop' ? 0 : 1) : v), md);
+    const line = (r, sop) => '<p class="canon">F(' + vs + ') = ' + (sop ? 'Σm' : 'ΠM') + '(' + (r.req.join(',') || '–') + ')' +
+      (r.dc.length ? (sop ? ' + ' : ' · ') + 'd(' + r.dc.join(',') + ')' : '') + '</p>';
+    let h = '<h2 class="panel-title">Equation of the map</h2>';
+    if (hasBlank) {
+      h += line(run(state.mode), state.mode === 'sop');
+    } else {
+      const s = run('sop'), p = run('pos');
+      h += line(s, true) + line(p, false) +
+        '<div class="simp-box"><h3>Simplified</h3><p>SOP: F = ' + formatExprFromSolve(n, s, 'sop', 0) + '</p>' +
+        '<p>POS: F = ' + formatExprFromSolve(n, p, 'pos', 0) + '</p></div>';
+    }
+    const ep = el('eqPanel');
+    const wasHidden = ep.hidden;
+    ep.hidden = !(state.showA && !hasBlank);
+    if (wasHidden && !ep.hidden && !reduceMotion()) { ep.classList.remove('pop-in'); void ep.offsetWidth; ep.classList.add('pop-in'); }
+    ep.innerHTML = ep.hidden ? '' : h;
+  }
+
+  function eff() { return state.cells.map(v => v === 'b' ? (state.mode === 'sop' ? 0 : 1) : v); }
+  function hide() {
+    state.focus = -1; state.alt = 0;
+    state.showG = state.showA = state.showT = state.showF = state.showC = false;
+    el('showG').checked = el('showA').checked = el('showT').checked = el('showF').checked = el('showC').checked = false;
+  }
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let nTimer = 0, enterTimer = 0;
+  function setN(n) {
+    const km = el('kmap');
+    clearTimeout(nTimer); clearTimeout(enterTimer);
+    const swap = () => {
+      state.n = n; state.cells = example(n); hide(); buildMap(); render();
+      if (reduceMotion()) return;
+      km.classList.remove('leaving', 'wave'); void km.offsetWidth; km.classList.add('entering');
+      enterTimer = setTimeout(() => km.classList.remove('entering'), 1100);
+    };
+    if (reduceMotion()) { swap(); return; }
+    km.classList.remove('entering', 'wave'); km.classList.add('leaving');
+    nTimer = setTimeout(swap, 190);
+  }
+  let waveTimer = 0;
+  function waveMap(mode) {
+    if (reduceMotion()) return;
+    const km = el('kmap');
+    clearTimeout(waveTimer);
+    km.dataset.target = mode === 'sop' ? '1' : '0';
+    km.classList.remove('wave'); void km.offsetWidth; km.classList.add('wave');
+    waveTimer = setTimeout(() => km.classList.remove('wave'), 1400);
+  }
+  document.querySelectorAll('input[name="nvars"]').forEach(r => r.addEventListener('change', () => setN(+r.value)));
+  document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => { state.mode = r.value; hide(); render(); waveMap(r.value); }));
+  (function () {
+    const root = document.documentElement, btn = el('themeBtn');
+    function label() {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+      btn.title = 'Switch to ' + next + ' mode';
+    }
+    function apply() {
+      root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      label();
+    }
+    btn.addEventListener('click', () => {
+      btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (document.startViewTransition && !reduce) {
+        const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+        const t = document.startViewTransition(apply);
+        t.ready.then(() => root.animate(
+          { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + end + 'px at ' + x + 'px ' + y + 'px)'] },
+          { duration: 700, easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' }
+        )).catch(() => {});
+      } else {
+        root.classList.add('theme-fade'); apply();
+        setTimeout(() => root.classList.remove('theme-fade'), 600);
+      }
+    });
+    label();
+  })();
+  el('showG').addEventListener('change', e => { state.showG = e.target.checked; if (!state.showG) state.focus = -1; render(); });
+  el('showA').addEventListener('change', e => { state.showA = e.target.checked; render(); });
+  el('showT').addEventListener('change', e => { state.showT = e.target.checked; render(); });
+  el('showF').addEventListener('change', e => { state.showF = e.target.checked; render(); });
+  el('showC').addEventListener('change', e => { state.showC = e.target.checked; render(); });
+  el('bBlank').addEventListener('click', () => { state.cells.fill('b'); hide(); render(); });
+  el('bClear').addEventListener('click', () => { state.cells.fill(0); hide(); render(); });
+  el('bOnes').addEventListener('click', () => { state.cells.fill(1); hide(); render(); });
+  el('bRandom').addEventListener('click', () => {
+    state.cells = state.cells.map(() => { const r = Math.random(); return r < 0.12 ? 'x' : r < 0.55 ? 1 : 0; });
+    hide(); render();
+  });
+
+  function handleAltClick(e) {
+    const b = e.target.closest('[data-alt-dir]');
+    if (!b) return;
+    const btnId = b.id;
+    const k = solve(state.n, eff(), state.mode).solutions.length;
+    state.alt = (state.alt + (b.dataset.altDir === 'next' ? 1 : k - 1)) % k;
+    state.focus = -1;
+    render();
+    const again = el(btnId); if (again) again.focus();
+  }
+
+  el('answer').addEventListener('click', handleAltClick);
+  el('formsPanel').addEventListener('click', handleAltClick);
+  el('circuitPanel').addEventListener('click', handleAltClick);
+
+  el('circuitPanel').addEventListener('change', e => {
+    if (e.target.name === 'gmode') {
+      state.gateMode = e.target.value;
+      render();
+      const focusEl = el(state.gateMode === 'nand' ? 'gmNand' : state.gateMode === 'nor' ? 'gmNor' : 'gmBasic');
+      if (focusEl) focusEl.focus();
+    } else if (e.target.name === 'vmode') {
+      state.fit = e.target.value === 'fit';
+      render();
+      const focusEl = el(state.fit ? 'vmFit' : 'vmFull');
+      if (focusEl) focusEl.focus();
+    } else if (e.target.name === 'imode') {
+      state.invMode = e.target.value;
+      render();
+      const focusEl = el(state.invMode === 'bubbles' ? 'imBubbles' : 'imNot');
+      if (focusEl) focusEl.focus();
+    }
+  });
+
+  /* animated glass checkboxes */
+  (function () {
+    document.querySelectorAll('.checks .check').forEach(lab => {
+      const inp = lab.querySelector('input'); if (!inp) return;
+      const box = document.createElement('span'); box.className = 'box';
+      lab.insertBefore(box, inp); box.appendChild(inp);
+      box.insertAdjacentHTML('beforeend',
+        '<svg class="tick" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.2 9.6l3.2 3.2 6.4-7.2" pathLength="1"/></svg>' +
+        '<span class="burst" aria-hidden="true"></span>' +
+        Array.from({ length: 6 }, (_, i) => '<span class="spark" style="--a:' + (i * 60) + 'deg"></span>').join(''));
+      const txt = document.createElement('span'); txt.className = 'txt';
+      while (box.nextSibling) txt.appendChild(box.nextSibling);
+      txt.textContent = txt.textContent.trim();
+      lab.appendChild(txt);
+    });
+    const reveal = { showT: 'truthPanel', showF: 'formsPanel', showC: 'circuitPanel', showA: 'answer' };
+    Object.keys(reveal).concat('showG').forEach(id => el(id).addEventListener('change', e => {
+      if (!e.target.checked || reduceMotion()) return;
+      let target;
+      if (id === 'showG') {
+        target = el('overlay');
+        target.querySelectorAll('.grp').forEach((g, i) => { g.style.animationDelay = (i * 80) + 'ms'; });
+      } else target = el(reveal[id]);
+      if (!target) return;
+      target.classList.remove('reveal'); void target.offsetWidth; target.classList.add('reveal');
+      setTimeout(() => target.classList.remove('reveal'), 1200);
+    }));
+  })();
+
+  /* jelly + ripple on every button, and a cascade over the map for the fill buttons */
+  (function () {
+    document.addEventListener('pointerdown', e => {
+      const b = e.target.closest('button.act, button.term, button.theme-btn');
+      if (!b || reduceMotion()) return;
+      const r = b.getBoundingClientRect();
+      const rip = document.createElement('span'); rip.className = 'rip';
+      const d = Math.max(r.width, r.height) * 2.2;
+      rip.style.cssText = 'width:' + d + 'px;height:' + d + 'px;left:' + (e.clientX - r.left - d / 2) + 'px;top:' + (e.clientY - r.top - d / 2) + 'px';
+      b.appendChild(rip); setTimeout(() => rip.remove(), 700);
+      b.classList.remove('jelly-btn'); void b.offsetWidth; b.classList.add('jelly-btn');
+      setTimeout(() => b.classList.remove('jelly-btn'), 650);
+    });
+    let cTimer = 0;
+    ['bBlank', 'bClear', 'bOnes', 'bRandom'].forEach(id => el(id).addEventListener('click', () => {
+      if (reduceMotion()) return;
+      const km = el('kmap'); clearTimeout(cTimer);
+      km.classList.remove('wave', 'cascade'); void km.offsetWidth; km.classList.add('cascade');
+      cTimer = setTimeout(() => km.classList.remove('cascade'), 1200);
+    }));
+  })();
+
+  /* sliding glass thumb for every segmented control (also the ones the circuit panel re-draws) */
+  const segMem = {};
+  function enhanceSeg(seg) {
+    const first = seg.querySelector('input'); if (!first || seg.classList.contains('has-thumb')) return;
+    const key = first.name;
+    const thumb = document.createElement('div');
+    thumb.className = 'thumb'; thumb.setAttribute('aria-hidden', 'true'); thumb.innerHTML = '<i></i>';
+    seg.prepend(thumb); seg.classList.add('has-thumb');
+    function geom() {
+      const inp = seg.querySelector('input:checked'); if (!inp) return null;
+      const sr = seg.getBoundingClientRect(), lr = inp.parentElement.getBoundingClientRect();
+      const ext = Math.max(2, (parseFloat(getComputedStyle(seg).paddingLeft) || 7) - 1);
+      return { left: lr.left - sr.left - seg.clientLeft - ext, w: Math.ceil(lr.width) + ext * 2 };
+    }
+    function set(g) { thumb.style.width = g.w + 'px'; thumb.style.transform = 'translateX(' + g.left + 'px)'; }
+    function jelly() {
+      const inner = thumb.firstChild;
+      inner.classList.remove('jelly'); void inner.offsetWidth; inner.classList.add('jelly');
+    }
+    function place(animate) {
+      if (!seg.isConnected) return;
+      const g = geom(); if (!g) return;
+      const prev = segMem[key];
+      set(g);
+      if (animate) {
+        /* memory is left alone here: a re-drawn panel needs the OLD position to slide from */
+        if (prev && Math.round(prev.left) !== Math.round(g.left) && !reduceMotion()) jelly();
+      } else segMem[key] = g;
+    }
+    const g = geom();
+    if (g) {
+      const prev = segMem[key];
+      if (prev && Math.round(prev.left) !== Math.round(g.left) && !reduceMotion()) {
+        /* the panel was re-drawn: start at the old spot, then slide to the new one */
+        set(prev); void thumb.offsetWidth;
+        seg.classList.add('thumb-ready'); set(g); jelly();
+      } else {
+        set(g);
+        requestAnimationFrame(() => requestAnimationFrame(() => seg.classList.add('thumb-ready')));
+      }
+      segMem[key] = g;
+    }
+    seg.addEventListener('change', () => { place(true); setTimeout(() => place(false), 120); setTimeout(() => place(false), 700); });
+    window.addEventListener('resize', () => place(false));
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => place(false)); ro.observe(seg); seg.querySelectorAll('label').forEach(l => ro.observe(l)); }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => place(false));
+  }
+  const enhanceAll = () => document.querySelectorAll('.seg:not(.has-thumb)').forEach(enhanceSeg);
+  enhanceAll();
+  new MutationObserver(enhanceAll).observe(document.querySelector('main'), { childList: true, subtree: true });
+
+  /* tabs */
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x => { const on = x === t; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
+    document.querySelectorAll('.tabpane').forEach(p => { p.hidden = p.id !== t.dataset.tab; });
+  }));
+  const say = (id, t) => { const m = el(id); m.textContent = t || ''; m.hidden = !t; };
+  const poke = inp => inp.parentElement.parentElement.dispatchEvent(new Event('change'));
+
+  /* variable names */
+  function applyNames() {
+    const v = [0, 1, 2, 3].map(i => el('vn' + i).value.trim());
+    if (!v.every(c => /^[A-Za-z][A-Za-z0-9]?$/.test(c))) return say('vnMsg', 'Each name is 1–2 characters: a letter, then an optional letter or digit (e.g. A0).');
+    if (new Set(v).size < 4) return say('vnMsg', 'Names must all be different.');
+    say('vnMsg', ''); VARS = v; buildMap(); render();
+  }
+  [0, 1, 2, 3].forEach(i => el('vn' + i).addEventListener('input', applyNames));
+  el('vnReset').addEventListener('click', () => { 'ABCD'.split('').forEach((c, i) => el('vn' + i).value = c); applyNames(); });
+
+  /* minterm / maxterm entry */
+  function applyEq() {
+    const nums = s => (s.match(/\d+/g) || []).map(Number);
+    const T = nums(el('eqTerms').value), D = nums(el('eqDc').value);
+    const top = Math.max(-1, ...T, ...D), lim = (1 << state.n) - 1;
+    if (top > lim) return say('eqMsg', 'Term ' + top + ' is too big: with ' + state.n + ' variables the terms go from 0 to ' + lim + '. Pick more variables on the Map tab, or use a smaller number.');
+    if (T.some(t => D.includes(t))) return say('eqMsg', 'A term cannot be both a term and a don’t care.');
+    const isMin = el('tmMin').checked;
+    state.cells = new Array(1 << state.n).fill(isMin ? 0 : 1);
+    T.forEach(t => state.cells[t] = isMin ? 1 : 0);
+    D.forEach(d => state.cells[d] = 'x');
+    state.mode = isMin ? 'sop' : 'pos';
+    const mr = el(isMin ? 'msop' : 'mpos'); mr.checked = true; poke(mr);
+    say('eqMsg', ''); hide(); render();
+  }
+  el('eqApply').addEventListener('click', applyEq);
+  ['eqTerms', 'eqDc'].forEach(id => el(id).addEventListener('keydown', e => { if (e.key === 'Enter') applyEq(); }));
+
+  /* scroll-in reveal for every panel */
+  (function () {
+    const items = document.querySelectorAll('main > header, main > .panel, main > .side > .panel');
+    if (reduceMotion() || !window.IntersectionObserver) return;
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      e.target.classList.add('in'); io.unobserve(e.target);
+      setTimeout(() => e.target.classList.remove('sr', 'in'), 900);
+    }), { threshold: 0.08 });
+    items.forEach((it, i) => { it.classList.add('sr'); it.style.setProperty('--sd', Math.min(i, 5) * 70 + 'ms'); io.observe(it); });
+  })();
+
+  /* gentle 3D tilt on the map for mouse users */
+  (function () {
+    const w = document.querySelector('.mapwrap');
+    if (!w || reduceMotion()) return;
+    w.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      w.style.transform = 'perspective(900px) rotateX(' + (-y * 5) + 'deg) rotateY(' + (x * 6) + 'deg)';
+    });
+    w.addEventListener('pointerleave', () => { w.style.transform = ''; });
+  })();
+
+  buildMap(); render();
+})();
+</script>
+</body>
+</html>
